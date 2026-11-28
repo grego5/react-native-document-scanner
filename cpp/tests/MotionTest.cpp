@@ -436,6 +436,57 @@ void tracking() {
   estimator.reset();
   update(padded, start);
   check(update(padded, start + interval).status == m::Status::tooFewFeatures, "Padded rows");
+  // Unit-stride gray8 borrowed crop (both scaled and unscaled) must copy into owned storage, never retaining the lease.
+  {
+    auto makeGray = [](const Image &src, uint32_t rowPad) {
+      const uint32_t stride = 640 + rowPad;
+      auto out = std::make_shared<std::vector<std::byte>>(size_t(stride) * 480);
+      for (size_t y = 0; y < 480; ++y)
+        for (size_t x = 0; x < 640; ++x) {
+          const auto *p = reinterpret_cast<const uint8_t *>(src.bytes->data()) + y * src.stride + x * 4;
+          (*out)[y * stride + x] = std::byte(uint8_t((77 * p[0] + 150 * p[1] + 29 * p[2]) >> 8));
+        }
+      return std::pair{out, stride};
+    };
+    for (int edge : {320, 640}) {
+      m::FlowEstimator grayEstimator(edge, 80, 200000000);
+      std::weak_ptr<std::vector<std::byte>> weakGray;
+      {
+        auto [ga, stride] = makeGray(first, 32);
+        weakGray = ga;
+        auto la = PixelLease(ga, *ga, {PixelFormat::gray8, {640, 480}, stride, 1, {80, 0, 480, 480}, Orientation::upright});
+        grayEstimator.update(la, start, {}, true);
+        std::fill(ga->begin(), ga->end(), std::byte(0));
+      }
+      check(weakGray.expired(), "Gray8 frame owner retained");
+      auto [gb, stride] = makeGray(second, 32);
+      auto lb = PixelLease(gb, *gb, {PixelFormat::gray8, {640, 480}, stride, 1, {80, 0, 480, 480}, Orientation::upright});
+      const auto gr = grayEstimator.update(lb, start + interval, {}, true);
+      check(gr.status == m::Status::measured && gr.transform, "Gray8 borrowed crop tracking failed");
+      near(*gr.speed, 180, 18);
+    }
+  }
+  // Reused scratch vectors must not leak stale tracks across changing regions, fitTransform flags, or geometries.
+  {
+    m::FlowEstimator reused;
+    auto fa = first.lease(), fb = second.lease(), ba = blank.lease();
+    reused.update(fa, start, rect(.15, .15, .85, .85), true);
+    const auto tracked = reused.update(fb, start + interval, rect(.15, .15, .85, .85), true);
+    check(tracked.status == m::Status::measured && tracked.transform, "Initial reused-scratch track failed");
+    const auto tinyRegion = reused.update(fa, start + 2 * interval, rect(.01, .01, .02, .02), true);
+    check(tinyRegion.status == m::Status::tooFewFeatures && !tinyRegion.transform && tinyRegion.validTracks == 0,
+          "Stale tracks leaked into tiny region");
+    const auto noFit = reused.update(fb, start + 3 * interval, rect(.2, .2, .8, .8), false);
+    check(noFit.status == m::Status::measured && !noFit.transform, "Stale transform leaked when fitTransform=false");
+    const auto blankFrame = reused.update(ba, start + 4 * interval, {}, true);
+    check(blankFrame.status != m::Status::measured && !blankFrame.transform, "Stale tracks leaked into blank frame");
+    auto rotA = first.lease(Orientation::rotate90), rotB = second.lease(Orientation::rotate90);
+    check(reused.update(rotA, start + 5 * interval, {}, true).status == m::Status::noReference,
+          "Geometry change did not reset");
+    const auto rotTracked = reused.update(rotB, start + 6 * interval, {}, true);
+    check(rotTracked.status == m::Status::measured && rotTracked.transform, "Post-geometry-change track failed");
+    near(*rotTracked.speed, 180, 18);
+  }
 }
 } // namespace
 int main() {

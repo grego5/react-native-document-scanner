@@ -24,15 +24,25 @@ export interface ImagePagerProps
 export function ImagePager({ session, pageIds, direction = 'auto', swipeEnabled = true, onPageChange, onError, onLoad, ...props }: ImagePagerProps) {
   const nativePageIds = useMemo(() => pageIds === undefined ? undefined : [...pageIds], [pageIds])
   // A stable wrapper calling the latest handler, so a new handler each render does not reach native.
-  const handlers = useRef({ onPageChange, onError, onLoad })
-  useLayoutEffect(() => {
+  const handlers = useRef<{
+    onPageChange?: ImagePagerProps['onPageChange']
+    onError?: ImagePagerProps['onError']
+    onLoad?: ImagePagerProps['onLoad']
+  } | null>(null)
+  if (handlers.current === null) {
     handlers.current = { onPageChange, onError, onLoad }
+  }
+  useLayoutEffect(() => {
+    const current = handlers.current!
+    current.onPageChange = onPageChange
+    current.onError = onError
+    current.onLoad = onLoad
   })
   const native = useMemo(
     () => ({
-      onPageChange: callback((pageId: string) => handlers.current.onPageChange?.(pageId)),
-      onLoad: callback((pageId: string) => handlers.current.onLoad?.(pageId)),
-      onError: callback((failure: ScannerFailure) => handlers.current.onError?.(new ScannerError(failure.code))),
+      onPageChange: callback((pageId: string) => handlers.current?.onPageChange?.(pageId)),
+      onLoad: callback((pageId: string) => handlers.current?.onLoad?.(pageId)),
+      onError: callback((failure: ScannerFailure) => handlers.current?.onError?.(new ScannerError(failure.code))),
     }),
     [],
   )

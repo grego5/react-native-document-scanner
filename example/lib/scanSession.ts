@@ -25,11 +25,18 @@ export type SessionAction =
   | { type: 'delete'; pageId: string; nextId: string | null }
 
 /** App selection and navigation; native owns pages and their order. */
-export function sessionReducer(state: SessionState, action: SessionAction, pageIds: readonly string[] = []): SessionState {
+export function sessionReducer(
+  state: SessionState,
+  action: SessionAction,
+  pageIds: readonly string[] = [],
+  pages?: Readonly<Record<string, unknown>>,
+): SessionState {
+  const hasPage = (id: string) =>
+    pages !== undefined ? Object.prototype.hasOwnProperty.call(pages, id) : pageIds.includes(id)
   switch (action.type) {
     case 'membership': {
-      const selectedId = state.selectedId != null && pageIds.includes(state.selectedId) ? state.selectedId : pageIds[0] ?? null
-      const screen = state.screen.type === 'review' && !pageIds.includes(state.screen.pageId)
+      const selectedId = state.selectedId != null && hasPage(state.selectedId) ? state.selectedId : pageIds[0] ?? null
+      const screen = state.screen.type === 'review' && !hasPage(state.screen.pageId)
         ? { type: pageIds.length ? 'summary' as const : 'camera' as const } : state.screen
       return selectedId === state.selectedId && screen === state.screen ? state : { ...state, selectedId, screen }
     }
@@ -47,7 +54,7 @@ export function sessionReducer(state: SessionState, action: SessionAction, pageI
     case 'navigate':
       return { ...state, screen: { type: action.screen === 'summary' && pageIds.length > 0 ? 'summary' : 'camera' } }
     case 'select':
-      return action.pageId === state.selectedId || !pageIds.includes(action.pageId) ||
+      return action.pageId === state.selectedId || !hasPage(action.pageId) ||
         (state.screen.type === 'review' && state.screen.cropping) ? state :
         { ...state, selectedId: action.pageId, screen: { type: 'summary' } }
     case 'delete':

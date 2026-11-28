@@ -53,6 +53,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.margelo.nitro.documentscanner.processing.pagePoint
 import com.margelo.nitro.documentscanner.processing.pickPrintSpot
 import com.margelo.nitro.documentscanner.processing.EdgeWidth
+import com.margelo.nitro.documentscanner.processing.EdgeWidthScratch
 import com.margelo.nitro.documentscanner.processing.CameraFrameHistory
 import com.margelo.nitro.documentscanner.processing.CameraFrameState
 import com.margelo.nitro.documentscanner.processing.regionEdgeWidth
@@ -270,6 +271,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
 
   // Analysis thread, except the volatile hand-offs from main.
   private val executor = Executors.newSingleThreadExecutor()
+  private val edgeScratch = EdgeWidthScratch()
   /** Created on first use on the analysis thread; a recognizer that fails to start reports once and reads nothing. */
   private var recognizer: TextRecognizer? = null
   private var recognizerFailed = false
@@ -680,7 +682,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       // and so does a lock's scan.
       val sweeping = frame.scanning || passiveScanning
       val edges = if (box == null || frame.scanning) null
-      else regionEdgeWidth(plane.buffer, plane.rowStride, plane.pixelStride, box[0], box[1], box[2], box[3])
+      else regionEdgeWidth(plane.buffer, plane.rowStride, plane.pixelStride, box[0], box[1], box[2], box[3], edgeScratch)
       if (frame.focusSession != 0L) {
         if (!frame.scanning) lockAim = textureAim(image, region)
         val judged = edges?.median.takeUnless { sweeping }

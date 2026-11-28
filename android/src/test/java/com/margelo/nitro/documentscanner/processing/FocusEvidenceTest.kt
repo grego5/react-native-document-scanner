@@ -64,4 +64,19 @@ class FocusEvidenceTest {
     // Continuous autofocus at 7.1 diopters with the page at 4.
     assertEquals(FocusVerdict.DEFOCUSED, evidence.verdict(EdgeWidth(7.27, 6.16, 7.33, 44)))
   }
+
+  @Test fun cachedFloorUpdatesAcrossWrapAroundAndResets() {
+    val evidence = FocusEvidence()
+    // Before FLOOR_LEARNED frames, floor stays at FLOOR_DEFAULT.
+    repeat(FocusEvidence.FLOOR_LEARNED - 1) { evidence.verdict(EdgeWidth(1.2, 1.2, 1.2, 400), locked) }
+    assertEquals(FocusEvidence.FLOOR_DEFAULT, evidence.floor(), 1e-9)
+    // Learning the 8th sample activates the cached floor.
+    evidence.verdict(EdgeWidth(1.2, 1.2, 1.2, 400), locked)
+    assertEquals(1.2, evidence.floor(), 1e-9)
+    // Fill past FLOOR_SAMPLES so ring buffer wraps around with narrower widths.
+    repeat(FocusEvidence.FLOOR_SAMPLES) { evidence.verdict(EdgeWidth(0.95, 0.95, 0.95, 400), locked) }
+    assertEquals(0.95, evidence.floor(), 1e-9)
+    evidence.reset()
+    assertEquals(FocusEvidence.FLOOR_DEFAULT, evidence.floor(), 1e-9)
+  }
 }

@@ -232,11 +232,35 @@ function uiFixture(owner = appSession()) {
   const slots = []; let cursor = 0; let effects = []; let dependencies = []
   const { useScanReview } = load('example/hooks/useScanReview.ts', {
     react: {
-      useReducer(reducer, initial) { const i = cursor++; slots[i] ??= initial; return [slots[i], action => { slots[i] = reducer(slots[i], action) }] },
+      useReducer(reducer, initial) {
+        const i = cursor++
+        slots[i] ??= { state: initial, reducer, dispatch: action => { slots[i].state = slots[i].reducer(slots[i].state, action) } }
+        slots[i].reducer = reducer
+        return [slots[i].state, slots[i].dispatch]
+      },
       useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], value => { slots[i] = value }] },
       useRef(initial) { const i = cursor++; slots[i] ??= { current: initial }; return slots[i] },
       useSyncExternalStore(subscribe, read) { return read() },
-      useEffect(effect, deps) { const i = cursor++; if (dependencies[i] !== deps[0]) { dependencies[i] = deps[0]; effects.push(effect) } },
+      useCallback(fn, deps) {
+        const i = cursor++
+        const prev = dependencies[i]
+        if (!prev || !deps || prev.length !== deps.length || prev.some((v, idx) => !Object.is(v, deps[idx]))) {
+          dependencies[i] = deps
+          slots[i] = fn
+        }
+        return slots[i]
+      },
+      useMemo(fn, deps) {
+        const i = cursor++
+        const prev = dependencies[i]
+        if (!prev || !deps || prev.length !== deps.length || prev.some((v, idx) => !Object.is(v, deps[idx]))) {
+          dependencies[i] = deps
+          slots[i] = fn()
+        }
+        return slots[i]
+      },
+      useLayoutEffect(effect) { effects.push(effect) },
+      useEffect(effect, deps) { const i = cursor++; if (!deps || dependencies[i] !== deps[0]) { dependencies[i] = deps?.[0]; effects.push(effect) } },
     },
     'react-native': { Alert: { alert() {} } }, '../lib/errorMessage': { errorMessage: String }, '../lib/scanSession': appModel,
   })
@@ -267,6 +291,68 @@ test('membership changes reconcile selection and review before returning native 
   assert.equal(ui.screen.type, 'summary')
   f.owner.publish({})
   assert.equal(f.render().selectedId, null)
+})
+
+test('useScanReview preserves callback identity and deletePage selects next, previous, or null without copying', async () => {
+  const f = uiFixture()
+  f.owner.publish({ a: appPage('a'), b: appPage('b'), c: appPage('c') })
+  const firstRender = f.render()
+  assert.equal(firstRender.selectedId, 'a')
+  assert.equal(firstRender.selectedIndex, 0)
+  // Deleting a non-selected page keeps current selection.
+  firstRender.deletePage('c')
+  await Promise.resolve(); await Promise.resolve()
+  f.owner.publish({ a: appPage('a'), b: appPage('b') })
+  const afterNonSelected = f.render()
+  assert.equal(afterNonSelected.selectedId, 'a')
+  assert.equal(afterNonSelected.select, firstRender.select)
+  assert.equal(afterNonSelected.deletePage, firstRender.deletePage)
+  // Deleting first (selected) selects next page ('b').
+  afterNonSelected.deletePage('a')
+  await Promise.resolve(); await Promise.resolve()
+  f.owner.publish({ b: appPage('b'), d: appPage('d') })
+  let ui = f.render()
+  assert.equal(ui.selectedId, 'b')
+  // Select last ('d') and delete it -> selects previous ('b').
+  ui.select('d')
+  ui = f.render()
+  assert.equal(ui.selectedId, 'd')
+  assert.equal(ui.selectedIndex, 1)
+  ui.deletePage('d')
+  await Promise.resolve(); await Promise.resolve()
+  f.owner.publish({ b: appPage('b') })
+  ui = f.render()
+  assert.equal(ui.selectedId, 'b')
+  // Delete only remaining page -> selects null and returns to camera.
+  ui.deletePage('b')
+  await Promise.resolve(); await Promise.resolve()
+  f.owner.publish({})
+  ui = f.render()
+  assert.equal(ui.selectedId, null)
+  assert.equal(ui.screen.type, 'camera')
+})
+
+test('deletePage keeps the pre-delete neighbor even when native publishes removal before the promise resolves', async () => {
+  const f = uiFixture()
+  f.owner.publish({ a: appPage('a'), b: appPage('b'), c: appPage('c') })
+  f.render().select('b')
+  let ui = f.render()
+  assert.equal(ui.selectedId, 'b')
+  const originalRemove = f.owner.native.removePage
+  let resolveRemove
+  f.owner.native.removePage = (id) => new Promise((resolve) => {
+    void originalRemove(id)
+    // Native publishes the removal and React reconciles selection to the first remaining page ('a') before resolve.
+    f.owner.publish({ a: appPage('a'), c: appPage('c') })
+    const mid = f.render()
+    assert.equal(mid.selectedId, 'a')
+    resolveRemove = resolve
+  })
+  ui.deletePage('b')
+  resolveRemove()
+  await Promise.resolve(); await Promise.resolve()
+  ui = f.render()
+  assert.equal(ui.selectedId, 'c')
 })
 
 test('React scan UI keeps crop drafts native and persists saved filter and shadow edits', async () => {
@@ -347,8 +433,16 @@ test('camera options require confirmed support for ZSL and low light boost', () 
 function reviewComponent({ platform = 'android', useState = initial => [initial, () => {}], usePhotoActions = () => ({}) } = {}) {
   return load('example/components/ReviewPanel.tsx', {
     '../lib/errorMessage': { errorMessage: () => 'error' },
+    '../lib/diagnostics': { cyclePhotoMark: () => {}, diagnosticsAvailable: false, photoMark: () => undefined },
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react': { useState, useRef: () => ({ current: { setPreset: async () => {} } }), useCallback: (callback) => callback },
+    'react': {
+      memo: (component) => component,
+      useState,
+      useRef: (initial) => ({ current: initial ?? { setPreset: async () => {} } }),
+      useCallback: (callback) => callback,
+      useMemo: (fn) => fn(),
+      useLayoutEffect: (fn) => fn(),
+    },
     'react-native': { Alert: { alert() {} }, Platform: { OS: platform }, Pressable: 'Pressable', StyleSheet: { absoluteFill: {} }, Text: 'Text', View: 'View' },
     'react-native-document-scanner': { CropEditor: 'CropEditor', ImagePager: 'ImagePager' },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
@@ -516,6 +610,9 @@ test('scanner creates only after commit, replaces sessions on New scan and close
       useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial
         return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value }] },
       useRef(initial) { const i = refCursor++; refs[i] ??= { current: initial }; return refs[i] },
+      useCallback(fn) { return fn },
+      useMemo(fn) { return fn() },
+      useLayoutEffect(effect) { effects.push(effect) },
       useEffect(effect) { effects.push(effect) },
     },
     'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View' },
@@ -726,6 +823,80 @@ test('capture snapshots reconcile events in either order without an extra native
   f.send(first)
   assert.equal(session.getSession().pages.p.revision, 2)
   assert.equal(f.frames.size, 0)
+})
+
+test('synchronize preserves unchanged page references on equal sourceVersion and skips already-flushed versions', () => {
+  const f = sessionFixture(sourceSnapshot(0, { a: sessionPage('a'), b: sessionPage('b') }))
+  const session = f.create()
+  const initial = session.getSession()
+  let notifications = 0
+  session.subscribe(() => { notifications++ })
+  // Receive delta for sourceVersion=1, then synchronize with the same sourceVersion before the frame ticks.
+  const nextSnap = sourceSnapshot(1, { a: sessionPage('a', { revision: 2 }), b: sessionPage('b') })
+  f.emit(nextSnap)
+  sessionAdapter.synchronizeSession(session, structuredClone(nextSnap))
+  const after = session.getSession()
+  assert.equal(after.version, 1)
+  assert.equal(after.pages.a.revision, 2)
+  assert.equal(after.pages.b, initial.pages.b)
+  assert.equal(notifications, 1)
+  assert.equal(f.frames.size, 0)
+  // Re-synchronizing an already-flushed sourceVersion must not bump version or notify again.
+  sessionAdapter.synchronizeSession(session, structuredClone(nextSnap))
+  assert.equal(session.getSession(), after)
+  assert.equal(notifications, 1)
+})
+
+test('COW delta bursts preserve explicit order, add/remove/re-add, version gaps, pure removal, and close during publication', () => {
+  // 1. Add, remove, re-add, and explicit pageIds reorder in a single frame burst without mutating published.
+  const f = sessionFixture(sourceSnapshot(0, { a: sessionPage('a'), b: sessionPage('b') }))
+  const session = f.create()
+  const before = session.getSession()
+  let notifications = 0
+  session.subscribe(() => { notifications++ })
+  // Delta 1: add c (no explicit pageIds)
+  f.native.observeResult && null
+  f.send(sourceSnapshot(1, { a: sessionPage('a'), b: sessionPage('b'), c: sessionPage('c') }))
+  // Delta 2: remove b
+  f.send(sourceSnapshot(2, { a: sessionPage('a'), c: sessionPage('c') }))
+  // Delta 3: re-add b with revision 2
+  f.send(sourceSnapshot(3, { a: sessionPage('a'), c: sessionPage('c'), b: sessionPage('b', { revision: 2 }) }))
+  // Delta 4: explicit reorder to [b, a, c]
+  const reordered = sourceSnapshot(4, { b: sessionPage('b', { revision: 2 }), a: sessionPage('a'), c: sessionPage('c') })
+  f.emit(reordered)
+  f.frames.tick()
+  const after = session.getSession()
+  assert.equal(notifications, 1)
+  assert.deepEqual(before.pageIds, ['a', 'b'])
+  assert.deepEqual(after.pageIds, ['b', 'a', 'c'])
+  assert.equal(after.pages.a, before.pages.a)
+  assert.equal(after.pages.b.revision, 2)
+  assert.equal(after.pages.c.id, 'c')
+
+  // 2. Pure removal (surviving pages unchanged) updates pages and pageIds without leaking the removed key.
+  f.emit(sourceSnapshot(5, { b: sessionPage('b', { revision: 2 }), c: sessionPage('c') }))
+  f.frames.tick()
+  const afterRemove = session.getSession()
+  assert.deepEqual(afterRemove.pageIds, ['b', 'c'])
+  assert.equal('a' in afterRemove.pages, false)
+  assert.equal(afterRemove.pages.b, after.pages.b)
+  assert.equal(afterRemove.pages.c, after.pages.c)
+
+  // 3. Version gap falls back to native.getSession().
+  const gapSnap = sourceSnapshot(8, { b: sessionPage('b', { revision: 9 }) })
+  f.emit(gapSnap)
+  f.frames.tick()
+  assert.equal(f.reads, 1)
+  assert.deepEqual(session.getSession().pageIds, ['b'])
+  assert.equal(session.getSession().pages.b.revision, 9)
+
+  // 4. Close arriving during a pending burst supersedes earlier deltas and releases listeners.
+  f.emit(sourceSnapshot(9, { b: sessionPage('b', { revision: 10 }) }))
+  f.emit(sourceSnapshot(10, {}, true))
+  f.frames.tick()
+  assert.equal(session.getSession().closed, true)
+  assert.deepEqual(session.getSession().pageIds, [])
+  assert.equal(f.removals, 1)
 })
 
 test('awaited page mutations publish accepted state before resolving without waiting for a frame', async () => {

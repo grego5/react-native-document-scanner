@@ -21,10 +21,15 @@ private fun luma(buffer: ByteBuffer, offset: Int, pixelStride: Int): Int {
 /** The point at page coordinates ([s], [t]), each 0 to 1 across and down the page, inside [corners]; bilinear, which a
  * tracked outline's small perspective allows. */
 internal fun pagePoint(corners: DocumentCorners, s: Double, t: Double): DocumentPoint {
-  val (a, b, c, d) = listOf(corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft)
+  val a = corners.topLeft
+  val b = corners.topRight
+  val c = corners.bottomRight
+  val d = corners.bottomLeft
+  val omS = 1.0 - s
+  val omT = 1.0 - t
   return DocumentPoint(
-    (1 - s) * (1 - t) * a.x + s * (1 - t) * b.x + s * t * c.x + (1 - s) * t * d.x,
-    (1 - s) * (1 - t) * a.y + s * (1 - t) * b.y + s * t * c.y + (1 - s) * t * d.y,
+    omS * omT * a.x + s * omT * b.x + s * t * c.x + omS * t * d.x,
+    omS * omT * a.y + s * omT * b.y + s * t * c.y + omS * t * d.y,
   )
 }
 
@@ -41,39 +46,71 @@ internal fun pickPrintSpot(
 ): DocumentPoint? {
   val width = right - left
   val height = bottom - top
-  fun luma(x: Int, y: Int) = luma(buffer, y * rowStride + x * pixelStride, pixelStride)
+  val ax = corners.topLeft.x
+  val ay = corners.topLeft.y
+  val bx = corners.topRight.x
+  val by = corners.topRight.y
+  val cx = corners.bottomRight.x
+  val cy = corners.bottomRight.y
+  val dx = corners.bottomLeft.x
+  val dy = corners.bottomLeft.y
   val scores = DoubleArray(9) { -1.0 }
+  var best = -1.0
+  val innerSpan = 1.0 - 2.0 * SPOT_BORDER
   for (cell in 0 until 9) {
     var energy = 0.0
     var samples = 0
+    val cellCol = cell % 3
+    val cellRow = cell / 3
     for (j in 0 until SPOT_SAMPLES) {
+      val t = SPOT_BORDER + innerSpan * (cellRow + (j + .5) / SPOT_SAMPLES) / 3.0
+      val omT = 1.0 - t
       for (i in 0 until SPOT_SAMPLES) {
-        val s = SPOT_BORDER + (1 - 2 * SPOT_BORDER) * (cell % 3 + (i + .5) / SPOT_SAMPLES) / 3
-        val t = SPOT_BORDER + (1 - 2 * SPOT_BORDER) * (cell / 3 + (j + .5) / SPOT_SAMPLES) / 3
-        val p = pagePoint(corners, s, t)
-        val (fx, fy) = when (rotation) {
-          90 -> p.y to 1 - p.x
-          180 -> 1 - p.x to 1 - p.y
-          270 -> 1 - p.y to p.x
-          else -> p.x to p.y
+        val s = SPOT_BORDER + innerSpan * (cellCol + (i + .5) / SPOT_SAMPLES) / 3.0
+        val omS = 1.0 - s
+        val px = omS * omT * ax + s * omT * bx + s * t * cx + omS * t * dx
+        val py = omS * omT * ay + s * omT * by + s * t * cy + omS * t * dy
+        val fx: Double
+        val fy: Double
+        when (rotation) {
+          90 -> { fx = py; fy = 1.0 - px }
+          180 -> { fx = 1.0 - px; fy = 1.0 - py }
+          270 -> { fx = 1.0 - py; fy = px }
+          else -> { fx = px; fy = py }
         }
         val x = left + (fx * width).roundToInt()
         val y = top + (fy * height).roundToInt()
         if (x < left + 1 || y < top + 1 || x > right - 2 || y > bottom - 2) continue
-        val gx = luma(x + 1, y) - luma(x - 1, y)
-        val gy = luma(x, y + 1) - luma(x, y - 1)
+        val center = y * rowStride + x * pixelStride
+        val gx = luma(buffer, center + pixelStride, pixelStride) - luma(buffer, center - pixelStride, pixelStride)
+        val gy = luma(buffer, center + rowStride, pixelStride) - luma(buffer, center - rowStride, pixelStride)
         energy += (gx * gx + gy * gy).toDouble()
         samples++
       }
     }
-    if (samples > 0) scores[cell] = energy / samples
+    if (samples > 0) {
+      val score = energy / samples
+      scores[cell] = score
+      if (score > best) best = score
+    }
   }
-  val best = scores.max()
   if (best < 0 || requireTexture && best == 0.0) return null
-  val chosen = (0 until 9).filter { scores[it] >= best * (1 - SPOT_TIE) }
-    .minBy { (it % 3 - 1) * (it % 3 - 1) + (it / 3 - 1) * (it / 3 - 1) }
-  return DocumentPoint(SPOT_BORDER + (1 - 2 * SPOT_BORDER) * (chosen % 3 + .5) / 3,
-    SPOT_BORDER + (1 - 2 * SPOT_BORDER) * (chosen / 3 + .5) / 3)
+  val threshold = best * (1.0 - SPOT_TIE)
+  var chosen = -1
+  var bestDistSq = Int.MAX_VALUE
+  for (cell in 0 until 9) {
+    if (scores[cell] >= threshold) {
+      val dc = cell % 3 - 1
+      val dr = cell / 3 - 1
+      val distSq = dc * dc + dr * dr
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq
+        chosen = cell
+      }
+    }
+  }
+  return DocumentPoint(SPOT_BORDER + innerSpan * (chosen % 3 + .5) / 3.0,
+    SPOT_BORDER + innerSpan * (chosen / 3 + .5) / 3.0)
 }
 
 /**
@@ -153,6 +190,61 @@ internal data class EdgeWidth(val median: Double, val rows: Double?, val columns
   private fun Double?.width() = this?.let { "%.2f".format(it) } ?: "none"
 }
 
+/** Reusable executor-confined primitive scratch storage for [regionEdgeWidth] and [sampledArgbEdgeWidth]. */
+internal class EdgeWidthScratch {
+  internal var line = IntArray(0)
+  internal var rowBytes = ByteArray(0)
+  internal var rows = DoubleArray(0)
+  internal var columns = DoubleArray(0)
+  internal var all = DoubleArray(0)
+  internal var rowCount = 0
+  internal var colCount = 0
+
+  internal fun ensureLine(length: Int): IntArray {
+    if (line.size < length) line = IntArray(length)
+    return line
+  }
+
+  internal fun ensureRowBytes(length: Int): ByteArray {
+    if (rowBytes.size < length) rowBytes = ByteArray(length)
+    return rowBytes
+  }
+
+  internal fun addRow(width: Double) {
+    if (rowCount == rows.size) rows = if (rows.isEmpty()) DoubleArray(256) else rows.copyOf(rows.size * 2)
+    rows[rowCount++] = width
+  }
+
+  internal fun addColumn(width: Double) {
+    if (colCount == columns.size) columns = if (columns.isEmpty()) DoubleArray(256) else columns.copyOf(columns.size * 2)
+    columns[colCount++] = width
+  }
+
+  internal fun reset() {
+    rowCount = 0
+    colCount = 0
+  }
+
+  internal fun finish(): EdgeWidth? {
+    val total = rowCount + colCount
+    if (total < EDGE_MIN) return null
+    if (all.size < total) all = DoubleArray(maxOf(512, total))
+    System.arraycopy(rows, 0, all, 0, rowCount)
+    System.arraycopy(columns, 0, all, rowCount, colCount)
+    java.util.Arrays.sort(all, 0, total)
+    val allMedian = all[total / 2]
+    val rowMedian = if (rowCount > 0) {
+      java.util.Arrays.sort(rows, 0, rowCount)
+      rows[rowCount / 2]
+    } else null
+    val colMedian = if (colCount > 0) {
+      java.util.Arrays.sort(columns, 0, colCount)
+      columns[colCount / 2]
+    } else null
+    return EdgeWidth(allMedian, rowMedian, colMedian, total)
+  }
+}
+
 /**
  * The buffer rectangle [left], [top] to [right], [bottom]'s edge width: how far the luma takes to turn across its
  * print's edges. A sharp edge turns within a pixel or two and blur spreads it, whatever the print's size or contrast,
@@ -164,30 +256,93 @@ internal data class EdgeWidth(val median: Double, val rows: Double?, val columns
  */
 internal fun regionEdgeWidth(
   buffer: ByteBuffer, rowStride: Int, pixelStride: Int, left: Int, top: Int, right: Int, bottom: Int,
+  scratch: EdgeWidthScratch = EdgeWidthScratch(),
 ): EdgeWidth? {
   val width = right - left
   val height = bottom - top
   if (width < 8 || height < 8) return null
-  val rows = ArrayList<Double>()
-  val columns = ArrayList<Double>()
-  val line = IntArray(maxOf(width, height))
-  for (k in 0 until minOf(EDGE_LINES, height)) {
-    val y = top + ((k + .5) * height / minOf(EDGE_LINES, height)).toInt()
-    for (x in 0 until width) line[x] = luma(buffer, y * rowStride + (left + x) * pixelStride, pixelStride)
-    edgeWidths(line, width, rows)
+  scratch.reset()
+  val line = scratch.ensureLine(maxOf(width, height))
+  val rowSpan = (width - 1) * pixelStride + if (pixelStride < 3) 1 else 3
+  val rowBytes = scratch.ensureRowBytes(rowSpan)
+  val dup = buffer.duplicate()
+  val rowLines = minOf(EDGE_LINES, height)
+  for (k in 0 until rowLines) {
+    val y = top + ((k + .5) * height / rowLines).toInt()
+    dup.position(y * rowStride + left * pixelStride)
+    dup.get(rowBytes, 0, rowSpan)
+    if (pixelStride == 1) {
+      for (x in 0 until width) line[x] = rowBytes[x].toInt() and 0xFF
+    } else if (pixelStride < 3) {
+      var off = 0
+      for (x in 0 until width) {
+        line[x] = rowBytes[off].toInt() and 0xFF
+        off += pixelStride
+      }
+    } else {
+      var off = 0
+      for (x in 0 until width) {
+        val r = rowBytes[off].toInt() and 0xFF
+        val g = rowBytes[off + 1].toInt() and 0xFF
+        val b = rowBytes[off + 2].toInt() and 0xFF
+        line[x] = (77 * r + 150 * g + 29 * b) shr 8
+        off += pixelStride
+      }
+    }
+    edgeWidths(line, width, scratch, isRow = true)
   }
-  for (k in 0 until minOf(EDGE_LINES, width)) {
-    val x = left + ((k + .5) * width / minOf(EDGE_LINES, width)).toInt()
-    for (y in 0 until height) line[y] = luma(buffer, (top + y) * rowStride + x * pixelStride, pixelStride)
-    edgeWidths(line, height, columns)
+  val colLines = minOf(EDGE_LINES, width)
+  for (k in 0 until colLines) {
+    val x = left + ((k + .5) * width / colLines).toInt()
+    var off = top * rowStride + x * pixelStride
+    for (y in 0 until height) {
+      line[y] = luma(buffer, off, pixelStride)
+      off += rowStride
+    }
+    edgeWidths(line, height, scratch, isRow = false)
   }
-  val all = rows + columns
-  if (all.size < EDGE_MIN) return null
-  return EdgeWidth(median(all) ?: return null, median(rows), median(columns), all.size)
+  return scratch.finish()
 }
 
-/** The widths of the edges along the first [n] values of [line], added to [out]. */
-private fun edgeWidths(line: IntArray, n: Int, out: MutableList<Double>) {
+/**
+ * [regionEdgeWidth] over an ARGB_8888 pixel source without allocating a full-image luma buffer: reads only the
+ * sampled rows and columns via [readRow] and [readColumn], converting each ARGB pixel in place with BT.601 weights.
+ */
+internal fun sampledArgbEdgeWidth(
+  width: Int,
+  height: Int,
+  readRow: (y: Int, pixels: IntArray) -> Unit,
+  readColumn: (x: Int, pixels: IntArray) -> Unit,
+  scratch: EdgeWidthScratch = EdgeWidthScratch(),
+): EdgeWidth? {
+  if (width < 8 || height < 8) return null
+  scratch.reset()
+  val line = scratch.ensureLine(maxOf(width, height))
+  val rowLines = minOf(EDGE_LINES, height)
+  for (k in 0 until rowLines) {
+    val y = ((k + .5) * height / rowLines).toInt()
+    readRow(y, line)
+    for (x in 0 until width) {
+      val p = line[x]
+      line[x] = ((p shr 16 and 0xff) * 77 + (p shr 8 and 0xff) * 150 + (p and 0xff) * 29) shr 8
+    }
+    edgeWidths(line, width, scratch, isRow = true)
+  }
+  val colLines = minOf(EDGE_LINES, width)
+  for (k in 0 until colLines) {
+    val x = ((k + .5) * width / colLines).toInt()
+    readColumn(x, line)
+    for (y in 0 until height) {
+      val p = line[y]
+      line[y] = ((p shr 16 and 0xff) * 77 + (p shr 8 and 0xff) * 150 + (p and 0xff) * 29) shr 8
+    }
+    edgeWidths(line, height, scratch, isRow = false)
+  }
+  return scratch.finish()
+}
+
+/** The widths of the edges along the first [n] values of [line], added to [scratch]. */
+private fun edgeWidths(line: IntArray, n: Int, scratch: EdgeWidthScratch, isRow: Boolean) {
   var i = 0
   while (i < n - 1) {
     val step = line[i + 1] - line[i]
@@ -206,7 +361,10 @@ private fun edgeWidths(line: IntArray, n: Int, out: MutableList<Double>) {
     while (b < n - 1 && b - i - 1 < EDGE_REACH && sign * (line[b + 1] - line[b]) > 0) b++
     val low = line[a]
     val rise = line[b] - low
-    if (kotlin.math.abs(rise) >= EDGE_RISE) out += crossing(line, a, b, low + .9 * rise) - crossing(line, a, b, low + .1 * rise)
+    if (kotlin.math.abs(rise) >= EDGE_RISE) {
+      val w = crossing(line, a, b, low + .9 * rise) - crossing(line, a, b, low + .1 * rise)
+      if (isRow) scratch.addRow(w) else scratch.addColumn(w)
+    }
     i = b
   }
 }
@@ -219,13 +377,6 @@ private fun crossing(line: IntArray, a: Int, b: Int, level: Double): Double {
     if ((level - p) * (level - q) <= 0 && p != q) return k + (level - p) / (q - p)
   }
   return b.toDouble()
-}
-
-/** The median of [values]; null when there are none. */
-private fun median(values: List<Double>): Double? {
-  if (values.isEmpty()) return null
-  val sorted = values.sorted()
-  return sorted[sorted.size / 2]
 }
 
 /** [regionEdgeWidth]'s lines each way, least step of an edge's peak, reach each side, least rise and edges. */
@@ -256,12 +407,15 @@ internal fun pickGuideSpot(
 
 /** [point] lies inside the convex outline [corners]. */
 internal fun insidePage(corners: DocumentCorners, point: DocumentPoint): Boolean {
-  val outline = listOf(corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft)
+  val a = corners.topLeft
+  val b = corners.topRight
+  val c = corners.bottomRight
+  val d = corners.bottomLeft
   var sign = 0
-  for (index in outline.indices) {
-    val a = outline[index]
-    val b = outline[(index + 1) % outline.size]
-    val cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)
+  for (edge in 0 until 4) {
+    val p0 = when (edge) { 0 -> a; 1 -> b; 2 -> c; else -> d }
+    val p1 = when (edge) { 0 -> b; 1 -> c; 2 -> d; else -> a }
+    val cross = (p1.x - p0.x) * (point.y - p0.y) - (p1.y - p0.y) * (point.x - p0.x)
     if (cross == 0.0) continue
     val side = if (cross > 0) 1 else -1
     if (sign == 0) sign = side else if (side != sign) return false
@@ -271,26 +425,39 @@ internal fun insidePage(corners: DocumentCorners, point: DocumentPoint): Boolean
 
 /** The page coordinates of [point] inside [corners], the inverse of [pagePoint]; null when it does not converge. */
 internal fun pageCoordinates(corners: DocumentCorners, point: DocumentPoint): DocumentPoint? {
+  val ax = corners.topLeft.x
+  val ay = corners.topLeft.y
+  val bx = corners.topRight.x
+  val by = corners.topRight.y
+  val cx = corners.bottomRight.x
+  val cy = corners.bottomRight.y
+  val dx = corners.bottomLeft.x
+  val dy = corners.bottomLeft.y
   var s = .5
   var t = .5
   repeat(20) {
-    val p = pagePoint(corners, s, t)
-    val ex = p.x - point.x
-    val ey = p.y - point.y
+    val omS = 1.0 - s
+    val omT = 1.0 - t
+    val px = omS * omT * ax + s * omT * bx + s * t * cx + omS * t * dx
+    val py = omS * omT * ay + s * omT * by + s * t * cy + omS * t * dy
+    val ex = px - point.x
+    val ey = py - point.y
     if (abs(ex) < 1e-9 && abs(ey) < 1e-9) return DocumentPoint(s, t)
     // The bilinear map's derivatives along s and t.
-    val (a, b, c, d) = listOf(corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft)
-    val sx = (1 - t) * (b.x - a.x) + t * (c.x - d.x)
-    val sy = (1 - t) * (b.y - a.y) + t * (c.y - d.y)
-    val tx = (1 - s) * (d.x - a.x) + s * (c.x - b.x)
-    val ty = (1 - s) * (d.y - a.y) + s * (c.y - b.y)
+    val sx = omT * (bx - ax) + t * (cx - dx)
+    val sy = omT * (by - ay) + t * (cy - dy)
+    val tx = omS * (dx - ax) + s * (cx - bx)
+    val ty = omS * (dy - ay) + s * (cy - by)
     val det = sx * ty - sy * tx
     if (abs(det) < 1e-12) return null
     s -= (ex * ty - ey * tx) / det
     t -= (sx * ey - sy * ex) / det
   }
-  val p = pagePoint(corners, s, t)
-  return DocumentPoint(s, t).takeIf { abs(p.x - point.x) < 1e-6 && abs(p.y - point.y) < 1e-6 }
+  val omS = 1.0 - s
+  val omT = 1.0 - t
+  val px = omS * omT * ax + s * omT * bx + s * t * cx + omS * t * dx
+  val py = omS * omT * ay + s * omT * by + s * t * cy + omS * t * dy
+  return DocumentPoint(s, t).takeIf { abs(px - point.x) < 1e-6 && abs(py - point.y) < 1e-6 }
 }
 
 /** Samples per cell side when picking the print spot. */

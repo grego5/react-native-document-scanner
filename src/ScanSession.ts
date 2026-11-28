@@ -83,6 +83,13 @@ function report(error: unknown): void {
   try { console.warn('Document scanner session failed.', error) } catch { /* Logging is best effort. */ }
 }
 
+function equalStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 function equalValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
@@ -130,7 +137,10 @@ function immutableCopy<T>(value: T): Immutable<T> {
 
 class SessionStore implements ScanSession {
   private published: ScanSessionSnapshot
+  private publishedPageCount = 0
   private pending: PendingSnapshot | undefined
+  private pendingOwnsPages = false
+  private pendingOwnsPageIds = false
   private sourceVersion: number
   private readonly incoming: ScanSessionChange[] = []
   private initializing = true
@@ -173,16 +183,20 @@ class SessionStore implements ScanSession {
     if (this.receiving) return
     this.receiving = true
     try {
-      let next: ScanSessionChange | undefined
-      while ((next = this.incoming.shift()) !== undefined) {
+      for (let i = 0; i < this.incoming.length; i++) {
+        const next = this.incoming[i]!
         if (this.pending?.closed || next.sourceVersion <= this.sourceVersion) continue
         if (next.closed) {
-          this.pending = { sourceVersion: next.sourceVersion, closed: true, pageIds: [], pages: {} }
+          this.pending = { sourceVersion: next.sourceVersion, closed: true, pageIds: [], pages: Object.create(null) }
+          this.pendingOwnsPages = false
+          this.pendingOwnsPageIds = false
         } else if (next.sourceVersion !== this.sourceVersion + 1) {
           try {
             const full = scannerValue(() => this.native.getSession(), 'processor/unavailable')
             if (full.sourceVersion < next.sourceVersion) continue
             this.pending = full
+            this.pendingOwnsPages = false
+            this.pendingOwnsPageIds = false
             this.sourceVersion = full.sourceVersion
             this.schedule()
             continue
@@ -190,31 +204,84 @@ class SessionStore implements ScanSession {
         } else {
           const base = this.pending ?? this.published
           const updatedPages = next.updatedPages
-          let pageIds: readonly string[] = next.pageIds ?? base.pageIds
-          if (next.pageIds === undefined) {
-            let changedIds: string[] | undefined
+          if (next.pageIds !== undefined) {
+            const pageIds = next.pageIds
+            const pages: Record<string, NativePageMetadata> = Object.create(null)
+            for (let j = 0; j < pageIds.length; j++) {
+              const id = pageIds[j]!
+              pages[id] = Object.prototype.hasOwnProperty.call(updatedPages, id)
+                ? updatedPages[id]! : base.pages[id]!
+            }
+            this.pending = { sourceVersion: next.sourceVersion, closed: false, pages, pageIds }
+            this.pendingOwnsPages = true
+            this.pendingOwnsPageIds = false
+          } else {
+            let pages: Record<string, NativePageMetadata>
+            if (this.pending !== undefined && this.pendingOwnsPages) {
+              pages = this.pending.pages
+            } else {
+              pages = Object.create(null)
+              for (const id in base.pages) {
+                if (Object.prototype.hasOwnProperty.call(base.pages, id)) pages[id] = base.pages[id]!
+              }
+              this.pendingOwnsPages = true
+            }
+            let pageIds: readonly string[] = base.pageIds
+            let mutablePageIds: string[] | undefined =
+              this.pending !== undefined && this.pendingOwnsPageIds ? (base.pageIds as string[]) : undefined
             if (next.removedPageIds.length !== 0) {
-              const removedIds = new Set(next.removedPageIds)
-              const retainedIds = base.pageIds.filter(id =>
-                !removedIds.has(id) || Object.prototype.hasOwnProperty.call(updatedPages, id))
-              if (retainedIds.length !== base.pageIds.length) changedIds = retainedIds
+              const removedSingle = next.removedPageIds.length === 1 ? next.removedPageIds[0] : undefined
+              const removedSet = removedSingle === undefined ? new Set(next.removedPageIds) : undefined
+              for (let r = 0; r < next.removedPageIds.length; r++) {
+                const rid = next.removedPageIds[r]!
+                if (!Object.prototype.hasOwnProperty.call(updatedPages, rid)) delete pages[rid]
+              }
+              let write = 0
+              const srcIds = pageIds
+              let removedAny = false
+              for (let j = 0; j < srcIds.length; j++) {
+                const id = srcIds[j]!
+                const isRemoved = removedSingle !== undefined ? id === removedSingle : removedSet!.has(id)
+                if (isRemoved && !Object.prototype.hasOwnProperty.call(updatedPages, id)) {
+                  if (!removedAny) {
+                    removedAny = true
+                    if (mutablePageIds === undefined) {
+                      mutablePageIds = srcIds.slice(0, j)
+                      this.pendingOwnsPageIds = true
+                    }
+                  }
+                  continue
+                }
+                if (removedAny) mutablePageIds![write] = id
+                write++
+              }
+              if (removedAny) {
+                mutablePageIds!.length = write
+                pageIds = mutablePageIds!
+              }
             }
-            for (const id of Object.keys(updatedPages)) {
-              if (!Object.prototype.hasOwnProperty.call(base.pages, id)) (changedIds ??= [...base.pageIds]).push(id)
+            for (const id in updatedPages) {
+              if (!Object.prototype.hasOwnProperty.call(updatedPages, id)) continue
+              if (!Object.prototype.hasOwnProperty.call(pages, id)) {
+                if (mutablePageIds === undefined) {
+                  mutablePageIds = [...pageIds]
+                  this.pendingOwnsPageIds = true
+                  pageIds = mutablePageIds
+                }
+                mutablePageIds.push(id)
+              }
+              pages[id] = updatedPages[id]!
             }
-            pageIds = changedIds ?? base.pageIds
+            this.pending = { sourceVersion: next.sourceVersion, closed: false, pages, pageIds }
           }
-          const pages: Record<string, NativePageMetadata> = Object.create(null)
-          for (const id of pageIds) {
-            pages[id] = Object.prototype.hasOwnProperty.call(updatedPages, id)
-              ? updatedPages[id] : base.pages[id]
-          }
-          this.pending = { sourceVersion: next.sourceVersion, closed: false, pages, pageIds }
         }
         this.sourceVersion = next.sourceVersion
         this.schedule()
       }
-    } finally { this.receiving = false }
+    } finally {
+      this.incoming.length = 0
+      this.receiving = false
+    }
   }
 
   private schedule(): void {
@@ -223,21 +290,48 @@ class SessionStore implements ScanSession {
 
   private snapshot(source: PendingSnapshot, version: number): ScanSessionSnapshot {
     const previous = this.initializing ? undefined : this.published
-    const pages: Record<string, ScanPageMetadata> = Object.create(null)
-    let changed = previous === undefined || Object.keys(previous.pages).length !== Object.keys(source.pages).length
-    for (const [id, value] of Object.entries(source.pages)) {
+    let pages: Record<string, ScanPageMetadata> | undefined
+    let sourceCount = 0
+    let changed = previous === undefined
+    for (const id in source.pages) {
+      if (!Object.prototype.hasOwnProperty.call(source.pages, id)) continue
+      sourceCount++
+      const value = source.pages[id]!
       const old = previous?.pages[id]
-      pages[id] = old !== undefined && equalValue(old, value) ? old : immutableCopy(value)
-      if (pages[id] !== old) changed = true
+      if (old !== undefined && (old === value || equalValue(old, value))) {
+        if (pages !== undefined) pages[id] = old
+      } else {
+        if (pages === undefined) {
+          pages = Object.create(null) as Record<string, ScanPageMetadata>
+          if (previous !== undefined) {
+            for (const prevId in source.pages) {
+              if (prevId === id) break
+              if (!Object.prototype.hasOwnProperty.call(source.pages, prevId)) continue
+              pages[prevId] = previous.pages[prevId]!
+            }
+          }
+        }
+        pages[id] = immutableCopy(value)
+        changed = true
+      }
     }
-    const pageIds = previous && equalValue(previous.pageIds, source.pageIds)
+    if (!changed && previous !== undefined && sourceCount !== this.publishedPageCount) {
+      pages = Object.create(null) as Record<string, ScanPageMetadata>
+      for (const id in source.pages) {
+        if (!Object.prototype.hasOwnProperty.call(source.pages, id)) continue
+        pages[id] = previous.pages[id]!
+      }
+      changed = true
+    }
+    const pageIds = previous !== undefined && equalStringArray(previous.pageIds, source.pageIds)
       ? previous.pageIds : immutableCopy(source.pageIds)
     if (previous !== undefined && !changed && previous.closed === source.closed && pageIds === previous.pageIds) return previous
+    this.publishedPageCount = sourceCount
     return freezeInDev({
       version,
       closed: source.closed,
       pageIds,
-      pages: !changed && previous !== undefined ? previous.pages : freezeInDev(pages),
+      pages: !changed && previous !== undefined ? previous.pages : freezeInDev(pages ?? (Object.create(null) as Record<string, ScanPageMetadata>)),
     })
   }
 
@@ -246,6 +340,8 @@ class SessionStore implements ScanSession {
     if (this.released) return
     const next = this.pending
     this.pending = undefined
+    this.pendingOwnsPages = false
+    this.pendingOwnsPageIds = false
     if (next !== undefined) this.published = this.snapshot(next, this.published.version + 1)
     // Install first. New listeners during notification already read this version and are not replayed.
     for (const entry of this.listeners) {
@@ -262,6 +358,8 @@ class SessionStore implements ScanSession {
     if (this.frame !== undefined) this.frames.cancel(this.frame)
     this.frame = undefined
     this.pending = undefined
+    this.pendingOwnsPages = false
+    this.pendingOwnsPageIds = false
     this.incoming.length = 0
     this.listeners.clear()
     try { this.unsubscribeNative() } catch (error) { report(error) }
@@ -271,9 +369,11 @@ class SessionStore implements ScanSession {
   synchronize(snapshot?: NativeSnapshot): void {
     if (this.released) return
     const full = snapshot ?? scannerValue(() => this.native.getSession(), 'processor/unavailable')
-    if (full.sourceVersion >= this.sourceVersion) {
+    if (full.sourceVersion > this.sourceVersion) {
       this.sourceVersion = full.sourceVersion
       this.pending = full
+      this.pendingOwnsPages = false
+      this.pendingOwnsPageIds = false
     }
     if (this.frame !== undefined) this.frames.cancel(this.frame)
     this.frame = undefined
@@ -342,7 +442,11 @@ class SessionStore implements ScanSession {
     try {
       const full = scannerValue(() => this.native.getSession(), 'processor/unavailable')
       if (full.sourceVersion > this.sourceVersion) {
-        this.pending = full; this.sourceVersion = full.sourceVersion; this.schedule()
+        this.pending = full
+        this.pendingOwnsPages = false
+        this.pendingOwnsPageIds = false
+        this.sourceVersion = full.sourceVersion
+        this.schedule()
       }
     }
     catch (error) { report(error) }

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   CropEditor,
@@ -12,7 +12,7 @@ import type { ScanReview } from '../hooks/useScanReview';
 import { usePhotoActions } from '../hooks/usePhotoActions';
 import { cyclePhotoMark, diagnosticsAvailable, photoMark } from '../lib/diagnostics';
 import { errorMessage } from '../lib/errorMessage';
-import { MAX_PAGES } from '../lib/scanSession';
+import { MAX_PAGES, type PageReview } from '../lib/scanSession';
 import { styles } from '../styles';
 import { ExportSheet } from './ExportSheet';
 import { PageStrip } from './PageStrip';
@@ -27,6 +27,13 @@ const FILTERS: { value: DocumentFilter; label: string }[] = [
   { value: 'blackWhite', label: 'B&W' },
 ];
 
+const FILTER_LABELS: Record<DocumentFilter, string> = {
+  none: 'Original',
+  enhance: 'Enhance',
+  grayscale: 'Gray',
+  blackWhite: 'B&W',
+};
+
 interface ReviewProps {
   visible: boolean;
   session: ScanReview;
@@ -38,9 +45,9 @@ interface ReviewProps {
 }
 
 /** Retained above the camera: hiding preview or opening crop never unmounts its pager. */
-export function ReviewPanel(props: ReviewProps) {
+export const ReviewPanel = memo(function ReviewPanel(props: ReviewProps) {
   const review = props.session.screen.type === 'review' ? props.session.screen : null;
-  const cropping = review?.cropping;
+  const cropping = review?.cropping ?? false;
   if (!props.session.native) return null;
   return (
     <View
@@ -48,22 +55,23 @@ export function ReviewPanel(props: ReviewProps) {
       accessibilityElementsHidden={!props.visible}
       importantForAccessibility={props.visible ? 'auto' : 'no-hide-descendants'}
       style={[StyleSheet.absoluteFill, !props.visible && styles.hiddenOverlay]}>
-      <PreviewMode {...props} visible={props.visible && !cropping} />
+      <PreviewMode {...props} visible={props.visible && !cropping} review={review} cropping={cropping} />
       {props.visible && review && cropping && (
         <CropMode pageId={review.pageId} session={props.session} sampling={props.sampling}
           rectangle={props.rectangle} />
       )}
     </View>
   );
-}
+});
 
 function PreviewMode({
   visible,
   session,
   sampling,
   onNewScan,
-}: ReviewProps) {
-  const review = session.screen.type === 'review' ? session.screen : null;
+  review,
+  cropping,
+}: ReviewProps & { review: PageReview | null; cropping: boolean }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const { pageIds, page, working } = session;
@@ -84,17 +92,26 @@ function PreviewMode({
   }));
   const newPhoto = review?.origin === 'capture';
   const selectedId = session.selectedId;
-  const index = pageIds.indexOf(selectedId ?? '');
+  const index = session.selectedIndex ?? pageIds.indexOf(selectedId ?? '');
   const editBlocked = working || !page;
   const blocked = working || !page?.ready;
-  const canNavigate = visible && !working && !review?.cropping;
+  const canNavigate = visible && !working && !cropping;
+  const canNavigateRef = useRef(canNavigate);
+  useLayoutEffect(() => {
+    canNavigateRef.current = canNavigate;
+  });
   const filter = page?.options.filter ?? 'none';
   const shadow = page?.options.removeShadows ?? true;
   const selectPage = useCallback(
-    (position: number) => {
-      if (canNavigate && pageIds[position]) session.select(pageIds[position]);
+    (pageId: string) => {
+      if (canNavigateRef.current) session.select(pageId);
     },
-    [canNavigate, pageIds, session.select],
+    [session.select],
+  );
+  const failure = page?.renderFailure ?? page?.analysisFailure;
+  const failureMessage = useMemo(
+    () => (failure ? errorMessage(new ScannerError(failure.code), '') : ''),
+    [failure?.code],
   );
   const confirmDelete = () => {
     Alert.alert(newPhoto ? 'Delete this photo?' : `Delete page ${index + 1}?`, undefined, [
@@ -154,14 +171,7 @@ function PreviewMode({
             This photo looks blurry. Retake it if the text is hard to read.
           </Text>
         )}
-        {(page?.renderFailure ?? page?.analysisFailure) && (
-          <Text style={styles.imageHint}>
-            {errorMessage(
-              new ScannerError((page!.renderFailure ?? page!.analysisFailure)!.code),
-              '',
-            )}
-          </Text>
-        )}
+        {failure && <Text style={styles.imageHint}>{failureMessage}</Text>}
       </View>
       <PageStrip
         session={session.native}
@@ -173,7 +183,7 @@ function PreviewMode({
       <View style={styles.actions}>
         <View style={styles.reviewTools}>
           <ActionButton
-            label={`Filter · ${FILTERS.find((item) => item.value === filter)!.label}`}
+            label={`Filter · ${FILTER_LABELS[filter]}`}
             style={styles.reviewTool}
             disabled={editBlocked}
             onPress={() => setFiltersOpen(true)}
@@ -212,24 +222,15 @@ function PreviewMode({
         </View>
       </View>
       <SheetModal visible={filtersOpen} onClose={() => setFiltersOpen(false)}>
-        <View style={styles.sheet}>
-          <Text style={styles.sessionTitle}>Filter</Text>
-          {FILTERS.map((item) => (
-            <Pressable
-              key={item.value}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: filter === item.value, disabled: editBlocked }}
-              disabled={editBlocked}
-              style={[styles.filterChoice, filter === item.value && styles.activeTool]}
-              onPress={() => {
-                session.setFilter(item.value);
-                setFiltersOpen(false);
-              }}>
-              <Text style={styles.tuningLabel}>{item.label}</Text>
-            </Pressable>
-          ))}
-          <PrimaryButton label="Close" variant="secondary" onPress={() => setFiltersOpen(false)} />
-        </View>
+        <FilterSheetContent
+          filter={filter}
+          disabled={editBlocked}
+          onSelect={(value) => {
+            session.setFilter(value);
+            setFiltersOpen(false);
+          }}
+          onClose={() => setFiltersOpen(false)}
+        />
       </SheetModal>
       <SheetModal visible={exportOpen} onClose={closeExport}>
         <ExportSheet
@@ -241,6 +242,36 @@ function PreviewMode({
         />
       </SheetModal>
     </SafeAreaView>
+  );
+}
+
+function FilterSheetContent({
+  filter,
+  disabled,
+  onSelect,
+  onClose,
+}: {
+  filter: DocumentFilter;
+  disabled: boolean;
+  onSelect: (value: DocumentFilter) => void;
+  onClose: () => void;
+}) {
+  return (
+    <View style={styles.sheet}>
+      <Text style={styles.sessionTitle}>Filter</Text>
+      {FILTERS.map((item) => (
+        <Pressable
+          key={item.value}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: filter === item.value, disabled }}
+          disabled={disabled}
+          style={[styles.filterChoice, filter === item.value && styles.activeTool]}
+          onPress={() => onSelect(item.value)}>
+          <Text style={styles.tuningLabel}>{item.label}</Text>
+        </Pressable>
+      ))}
+      <PrimaryButton label="Close" variant="secondary" onPress={onClose} />
+    </View>
   );
 }
 

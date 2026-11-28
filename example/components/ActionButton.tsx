@@ -17,7 +17,7 @@ export function ActionButton({ label, onPress, onLongPress, accessibilityHint, d
         styles.tuningSwitch, selected && styles.activeTool, style, pressed && styles.buttonPressed, disabled && styles.buttonDisabled,
       ]}
     >
-      <Text style={[styles.tuningLabel, styles.centeredLabel]} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+      <Text style={styles.centeredTuningLabel} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
     </Pressable>
   )
 }

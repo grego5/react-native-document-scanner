@@ -33,16 +33,26 @@ export const ImageViewer = forwardRef<ImageViewerRef, ImageViewerProps>(function
   forwardedRef,
 ) {
   // A stable wrapper calling the latest handler, so a new handler each render does not reach native.
-  const handlers = useRef({ onError, onLoad, onZoomChange })
-  useLayoutEffect(() => {
+  const handlers = useRef<{
+    onError?: ImageViewerProps['onError']
+    onLoad?: ImageViewerProps['onLoad']
+    onZoomChange?: ImageViewerProps['onZoomChange']
+  } | null>(null)
+  if (handlers.current === null) {
     handlers.current = { onError, onLoad, onZoomChange }
+  }
+  useLayoutEffect(() => {
+    const current = handlers.current!
+    current.onError = onError
+    current.onLoad = onLoad
+    current.onZoomChange = onZoomChange
   })
   const nativeRef = useRef<ImageViewerViewMethods | null>(null)
   const native = useMemo(
     () => ({
-      onLoad: callback((loadedUri: string) => handlers.current.onLoad?.(loadedUri)),
-      onError: callback((failure: ScannerFailure) => handlers.current.onError?.(new ScannerError(failure.code))),
-      onZoomChange: callback((zoomed: boolean) => handlers.current.onZoomChange?.(zoomed)),
+      onLoad: callback((loadedUri: string) => handlers.current?.onLoad?.(loadedUri)),
+      onError: callback((failure: ScannerFailure) => handlers.current?.onError?.(new ScannerError(failure.code))),
+      onZoomChange: callback((zoomed: boolean) => handlers.current?.onZoomChange?.(zoomed)),
       hybridRef: callback((view: ImageViewerViewMethods | null) => {
         nativeRef.current = view
       }),

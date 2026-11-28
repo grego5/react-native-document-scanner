@@ -1,4 +1,5 @@
 #include "NativeMotion.hpp"
+#include <array>
 #include <limits>
 #include <cmath>
 #include <algorithm>
@@ -10,11 +11,13 @@ using namespace facebook::jni;
 using namespace document_scanner;
 namespace m = document_scanner::motion;
 namespace {
-std::vector<double> values(alias_ref<JArrayDouble> a, size_t size) {
-  if (!a || a->size() != size)
-    throw std::invalid_argument("Invalid motion snapshot size.");
-  auto r = a->getRegion(0, size);
-  return {r.get(), r.get() + size};
+template <size_t N>
+std::array<double, N> readFixed(alias_ref<JArrayDouble> a, const char *message = "Invalid motion snapshot size.") {
+  if (!a || a->size() != N)
+    throw std::invalid_argument(message);
+  std::array<double, N> out{};
+  a->getRegion(0, N, out.data());
+  return out;
 }
 local_ref<JArrayDouble> array(std::span<const double> data) {
   auto a = JArrayDouble::newArray(data.size());
@@ -22,7 +25,7 @@ local_ref<JArrayDouble> array(std::span<const double> data) {
   return a;
 }
 Corners corners(alias_ref<JArrayDouble> a) {
-  const auto v = values(a, 8);
+  const auto v = readFixed<8>(a);
   return {Point{v[0], v[1]}, Point{v[2], v[3]}, Point{v[4], v[5]}, Point{v[6], v[7]}};
 }
 local_ref<JArrayDouble> cornersArray(const std::optional<Corners> &q) {
@@ -36,15 +39,19 @@ local_ref<JArrayDouble> fitNative(alias_ref<jclass>, alias_ref<JArrayDouble> inp
                                   jdouble tolerance) {
   if (!input || input->size() % 4)
     throw std::invalid_argument("Invalid flow tracks.");
-  const auto v = values(input, input->size());
+  const size_t count = input->size();
   std::vector<m::Track> tracks;
-  for (size_t i = 0; i < v.size(); i += 4)
-    tracks.push_back({v[i], v[i + 1], v[i + 2], v[i + 3]});
+  if (count > 0) {
+    const auto v = input->getRegion(0, count);
+    tracks.reserve(count / 4);
+    for (size_t i = 0; i < count; i += 4)
+      tracks.push_back({v[i], v[i + 1], v[i + 2], v[i + 3]});
+  }
   const auto t = m::fit(tracks, w, h, area, tolerance);
   return t ? array(coefficients(*t)) : nullptr;
 }
 local_ref<JArrayDouble> warpNative(alias_ref<jclass>, alias_ref<JArrayDouble> transform, alias_ref<JArrayDouble> q) {
-  const auto t = values(transform, 8);
+  const auto t = readFixed<8>(transform);
   return cornersArray(m::Transform{t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]}.warp(corners(q)));
 }
 local_ref<JArrayDouble> gyroNative(alias_ref<jclass>, alias_ref<JArrayLong> times, alias_ref<JArrayDouble> rates,
@@ -52,17 +59,24 @@ local_ref<JArrayDouble> gyroNative(alias_ref<jclass>, alias_ref<JArrayLong> time
                                    jdouble focal, jint width, jlong exposure) {
   if (!times)
     throw std::invalid_argument("Missing gyro times.");
-  const auto data = values(rates, times->size() * 3);
-  const auto ts = times->getRegion(0, times->size());
+  const size_t count = times->size();
+  if (!rates || rates->size() != count * 3)
+    throw std::invalid_argument("Invalid motion snapshot size.");
   std::vector<m::GyroSample> samples;
-  for (size_t i = 0; i < times->size(); ++i)
-    samples.push_back({ts[i], data[i * 3], data[i * 3 + 1], data[i * 3 + 2]});
+  if (count > 0) {
+    const auto data = rates->getRegion(0, count * 3);
+    const auto ts = times->getRegion(0, count);
+    samples.reserve(count);
+    for (size_t i = 0; i < count; ++i)
+      samples.push_back({ts[i], data[i * 3], data[i * 3 + 1], data[i * 3 + 2]});
+  }
   std::optional<m::ClockCorrelation> clock;
   if (correlation) {
     if (correlation->size() != 1)
       throw std::invalid_argument("Invalid gyro clock correlation.");
-    auto c = correlation->getRegion(0, 1);
-    clock = m::ClockCorrelation{c[0]};
+    jlong c = 0;
+    correlation->getRegion(0, 1, &c);
+    clock = m::ClockCorrelation{c};
   }
   if (operation == 0) {
     auto r = m::rotation(samples, from, to, clock);
@@ -76,10 +90,11 @@ local_ref<JArrayDouble> gyroNative(alias_ref<jclass>, alias_ref<JArrayLong> time
 }
 local_ref<JArrayDouble> geometryNative(alias_ref<jclass>, alias_ref<JArrayDouble> optics,
                                        alias_ref<JArrayInt> dimensions) {
-  const auto o = values(optics, 4);
+  const auto o = readFixed<4>(optics);
   if (!dimensions || dimensions->size() != 7)
     throw std::invalid_argument("Invalid frame geometry.");
-  auto d = dimensions->getRegion(0, 7);
+  jint d[7]{};
+  dimensions->getRegion(0, 7, d);
   if (o[1] <= 0 || o[2] <= 0 || d[0] <= 0 || d[1] <= 0 || d[2] < 0 || d[3] < 0 || d[4] <= d[2] || d[5] <= d[3] ||
       d[4] > d[0] || d[5] > d[1])
     throw std::invalid_argument("Invalid frame geometry.");
@@ -90,18 +105,17 @@ local_ref<JArrayDouble> geometryNative(alias_ref<jclass>, alias_ref<JArrayDouble
 }
 local_ref<JArrayDouble> rotationWarpNative(alias_ref<jclass>, alias_ref<JArrayDouble> q, alias_ref<JArrayDouble> frame,
                                            alias_ref<JArrayDouble> rotation) {
-  const auto f = values(frame, 6), r = values(rotation, 9);
-  m::Matrix matrix;
-  std::copy(r.begin(), r.end(), matrix.begin());
+  const auto f = readFixed<6>(frame);
+  const m::Matrix matrix = readFixed<9>(rotation);
   return cornersArray(m::rotationWarp(corners(q), {int(f[0]), int(f[1]), f[2], f[3], f[4], int(f[5])}, matrix));
 }
 local_ref<JArrayDouble> gateNative(alias_ref<jclass>, alias_ref<JArrayDouble> speed, jint width, jint lost,
                                    jlong exposure, alias_ref<JArrayDouble> gyro) {
   std::optional<double> s, g;
   if (speed)
-    s = values(speed, 1)[0];
+    s = readFixed<1>(speed)[0];
   if (gyro)
-    g = values(gyro, 1)[0];
+    g = readFixed<1>(gyro)[0];
   const auto result = m::gateMotion(s, width, lost, exposure, g);
   if (!result)
     return nullptr;
@@ -134,7 +148,7 @@ void NativeFlowHistory::addNative(jlong from, jlong to, alias_ref<JArrayDouble> 
     history_.clear();
     return;
   }
-  const auto t = values(transform, 8);
+  const auto t = readFixed<8>(transform);
   m::Estimate e{m::Status::measured, {}, 0, from, to};
   e.transform = m::Transform{t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]};
   history_.add(e);
@@ -185,13 +199,15 @@ local_ref<JArrayDouble> NativeFlowEstimator::updateNative(alias_ref<JByteBuffer>
   const jlong timestamps[]{r.fromNs, r.toNs};
   times->setRegion(0, 2, timestamps);
   // Timestamps stay Kotlin Longs; only status, numeric evidence and relative timing cross as doubles.
-  std::vector<double> v{double(r.status),      r.speed.value_or(NAN),
-                        r.confidence,          double(r.validTracks),
-                        double(r.lostRegions), r.transformProcessingNs ? double(*r.transformProcessingNs) : NAN};
+  double v[14]{double(r.status),      r.speed.value_or(NAN),
+               r.confidence,          double(r.validTracks),
+               double(r.lostRegions), r.transformProcessingNs ? double(*r.transformProcessingNs) : NAN};
+  size_t len = 6;
   if (r.transform) {
-    auto t = coefficients(*r.transform);
-    v.insert(v.end(), t.begin(), t.end());
+    const auto t = coefficients(*r.transform);
+    std::copy(t.begin(), t.end(), v + 6);
+    len = 14;
   }
-  return array(v);
+  return array(std::span<const double>(v, len));
 }
 } // namespace margelo::nitro::documentscanner

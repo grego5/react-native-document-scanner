@@ -20,6 +20,7 @@ import com.margelo.nitro.documentscanner.regionInBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 
 internal enum class LiveGuideStatus { SEARCHING, DETECTED, TRACKING, HELD, UNAVAILABLE }
 
@@ -168,6 +169,8 @@ internal class LiveDocumentDetector(
   internal val frames = CameraFrameHistory()
   /** Analysis results for capture in frame order; cleared when flow is invalidated. */
   internal val frameHistory = FrameHistory()
+  /** Executor-confined primitive scratch for per-frame [regionEdgeWidth] sampling. */
+  private val edgeScratch = EdgeWidthScratch()
   /** Coalesced main-thread callback after results are appended to [frameHistory]; set only while a reader waits. */
   @Volatile internal var frameAnalysisListener: (() -> Unit)? = null
   /** One waiting shutter may bypass inference pacing for frames after its focus scan. */
@@ -650,17 +653,33 @@ internal class LiveDocumentDetector(
    * enough print edges to measure. */
   private fun edgeWidth(image: ImageProxy, page: DocumentCorners?): EdgeWidth? {
     val area = page ?: GUIDE_AREA
-    val points = listOf(area.topLeft, area.topRight, area.bottomRight, area.bottomLeft)
-    val left = points.minOf { it.x }
-    val top = points.minOf { it.y }
+    val tl = area.topLeft
+    val tr = area.topRight
+    val br = area.bottomRight
+    val bl = area.bottomLeft
+    val u0 = minOf(minOf(tl.x, tr.x), minOf(br.x, bl.x)).coerceIn(0.0, 1.0)
+    val v0 = minOf(minOf(tl.y, tr.y), minOf(br.y, bl.y)).coerceIn(0.0, 1.0)
+    val u1 = maxOf(maxOf(tl.x, tr.x), maxOf(br.x, bl.x)).coerceIn(u0, 1.0)
+    val v1 = maxOf(maxOf(tl.y, tr.y), maxOf(br.y, bl.y)).coerceIn(v0, 1.0)
+    val minX: Double
+    val maxX: Double
+    val minY: Double
+    val maxY: Double
+    when (image.imageInfo.rotationDegrees) {
+      90 -> { minX = v0; maxX = v1; minY = 1.0 - u1; maxY = 1.0 - u0 }
+      180 -> { minX = 1.0 - u1; maxX = 1.0 - u0; minY = 1.0 - v1; maxY = 1.0 - v0 }
+      270 -> { minX = 1.0 - v1; maxX = 1.0 - v0; minY = u0; maxY = u1 }
+      else -> { minX = u0; maxX = u1; minY = v0; maxY = v1 }
+    }
     val crop = image.cropRect
-    val box = regionInBuffer(TextRegion(left, top, points.maxOf { it.x } - left, points.maxOf { it.y } - top),
-      image.imageInfo.rotationDegrees, crop.left, crop.top, crop.width(), crop.height())
+    val cropW = crop.width()
+    val cropH = crop.height()
+    val x0 = (crop.left + (minX * cropW).roundToInt()).coerceIn(0, image.width)
+    val y0 = (crop.top + (minY * cropH).roundToInt()).coerceIn(0, image.height)
+    val x1 = (crop.left + (maxX * cropW).roundToInt()).coerceIn(x0, image.width)
+    val y1 = (crop.top + (maxY * cropH).roundToInt()).coerceIn(y0, image.height)
     val plane = image.planes[0]
-    val x0 = box[0].coerceIn(0, image.width)
-    val y0 = box[1].coerceIn(0, image.height)
-    return regionEdgeWidth(plane.buffer, plane.rowStride, plane.pixelStride, x0, y0,
-      box[2].coerceIn(x0, image.width), box[3].coerceIn(y0, image.height))
+    return regionEdgeWidth(plane.buffer, plane.rowStride, plane.pixelStride, x0, y0, x1, y1, edgeScratch)
   }
 
   /** Rotation blur across [frame]'s exposure, which starts its first row at [sensorTimestampNs] and its last row one

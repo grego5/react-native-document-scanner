@@ -136,16 +136,16 @@ export const Camera = forwardRef<CameraRef, CameraProps>(function Camera(
   const effectiveDocumentState = photo ? undefined : onDocumentStateChange;
   // Native re-sends the current state whenever a callback prop changes, so pass a stable wrapper that calls the
   // latest handler, and change it only when a handler is added or removed; without a handler it gets a no-op.
-  const handlers = useRef({
-    onCaptureStateChange,
-    onCameraStateChange,
-    onAutofocusChange,
-    onLowLightBoostActiveChange,
-    onDocumentStateChange: effectiveDocumentState,
-    onCaptureStage,
-    onError,
-  });
-  useLayoutEffect(() => {
+  const handlers = useRef<{
+    onCaptureStateChange?: CameraProps['onCaptureStateChange'];
+    onCameraStateChange?: CameraProps['onCameraStateChange'];
+    onAutofocusChange?: CameraProps['onAutofocusChange'];
+    onLowLightBoostActiveChange?: CameraProps['onLowLightBoostActiveChange'];
+    onDocumentStateChange?: CameraProps['onDocumentStateChange'];
+    onCaptureStage?: CameraProps['onCaptureStage'];
+    onError?: CameraProps['onError'];
+  } | null>(null);
+  if (handlers.current === null) {
     handlers.current = {
       onCaptureStateChange,
       onCameraStateChange,
@@ -155,6 +155,16 @@ export const Camera = forwardRef<CameraRef, CameraProps>(function Camera(
       onCaptureStage,
       onError,
     };
+  }
+  useLayoutEffect(() => {
+    const current = handlers.current!;
+    current.onCaptureStateChange = onCaptureStateChange;
+    current.onCameraStateChange = onCameraStateChange;
+    current.onAutofocusChange = onAutofocusChange;
+    current.onLowLightBoostActiveChange = onLowLightBoostActiveChange;
+    current.onDocumentStateChange = effectiveDocumentState;
+    current.onCaptureStage = onCaptureStage;
+    current.onError = onError;
   });
   const hasCameraState = onCameraStateChange != null;
   const hasCaptureState = onCaptureStateChange != null;
@@ -167,34 +177,34 @@ export const Camera = forwardRef<CameraRef, CameraProps>(function Camera(
   const nativeCameraState = useMemo(
     () =>
       hasCameraState
-        ? callback((state: CameraState) => handlers.current.onCameraStateChange?.(state))
+        ? callback((state: CameraState) => handlers.current?.onCameraStateChange?.(state))
         : noop,
     [hasCameraState],
   );
   const nativeCaptureState = useMemo(
     () =>
       hasCaptureState
-        ? callback((state: CameraCaptureState) => handlers.current.onCaptureStateChange?.(state))
+        ? callback((state: CameraCaptureState) => handlers.current?.onCaptureStateChange?.(state))
         : noop,
     [hasCaptureState],
   );
   const nativeAutofocus = useMemo(
     () =>
       hasAutofocus
-        ? callback((state: AutofocusState) => handlers.current.onAutofocusChange?.(state))
+        ? callback((state: AutofocusState) => handlers.current?.onAutofocusChange?.(state))
         : noop,
     [hasAutofocus],
   );
   const nativeDocumentState = useMemo(
     () =>
       hasDocumentState
-        ? callback((state: DocumentState) => handlers.current.onDocumentStateChange?.(state))
+        ? callback((state: DocumentState) => handlers.current?.onDocumentStateChange?.(state))
         : noop,
     [hasDocumentState],
   );
   const nativeBoostActivity = useMemo(
     () => hasBoostActivity
-      ? callback((active: boolean) => handlers.current.onLowLightBoostActiveChange?.(active))
+      ? callback((active: boolean) => handlers.current?.onLowLightBoostActiveChange?.(active))
       : noop,
     [hasBoostActivity],
   );
@@ -202,7 +212,7 @@ export const Camera = forwardRef<CameraRef, CameraProps>(function Camera(
     () =>
       hasCaptureStage
         ? callback((stage: CaptureStage, waitReason?: CaptureWaitReason) =>
-            handlers.current.onCaptureStage?.(stage, waitReason),
+            handlers.current?.onCaptureStage?.(stage, waitReason),
           )
         : noop,
     [hasCaptureStage],
@@ -210,7 +220,7 @@ export const Camera = forwardRef<CameraRef, CameraProps>(function Camera(
   const nativeError = useMemo(
     () =>
       hasError
-        ? callback((error: ScannerFailure) => handlers.current.onError?.(new ScannerError(error.code)))
+        ? callback((error: ScannerFailure) => handlers.current?.onError?.(new ScannerError(error.code)))
         : noop,
     [hasError],
   );

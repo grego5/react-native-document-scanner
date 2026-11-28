@@ -106,6 +106,12 @@ export const styles = StyleSheet.create({
     fontSize: 14,
     fontVariant: ['tabular-nums'],
   },
+  centeredTuningLabel: {
+    color: '#e8f3f8',
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
   controls: {
     alignItems: 'center',
     gap: 12,
@@ -321,6 +327,25 @@ export const styles = StyleSheet.create({
   },
   pageThumbnailSelected: {
     borderColor: '#83d6bd',
+  },
+  pageThumbnailSelectedCombined: {
+    width: 52,
+    height: 72,
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: '#83d6bd',
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  workingOverlay: {
+    alignItems: 'center',
+    backgroundColor: '#0006',
+    bottom: 0,
+    justifyContent: 'center',
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
   },
   pageTileImage: {
     flex: 1,

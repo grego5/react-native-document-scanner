@@ -2,7 +2,7 @@
 
 [Back to task index](../TASKS.md)
 
-Status: Planned
+Status: In Progress (Pass A completed & host C++ verified; Pass B pending)
 Complexity: High
 Dependencies: None
 

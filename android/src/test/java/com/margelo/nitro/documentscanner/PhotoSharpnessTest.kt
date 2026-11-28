@@ -1,9 +1,13 @@
 package com.margelo.nitro.documentscanner
 
 import com.margelo.nitro.documentscanner.processing.EdgeWidth
+import com.margelo.nitro.documentscanner.processing.regionEdgeWidth
+import com.margelo.nitro.documentscanner.processing.sampledArgbEdgeWidth
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
 
 /** Photo edge widths recorded on the SM-G998U at 4000×3000. */
 class PhotoSharpnessTest {
@@ -29,5 +33,30 @@ class PhotoSharpnessTest {
 
   @Test fun tooLittlePrintNeverFlags() {
     assertFalse(photoSoft(EdgeWidth(7.0, 7.0, 7.0, 60)))
+  }
+
+  @Test fun sampledArgbEdgeWidthMatchesFullLumaRegionEdgeWidthBitForBit() {
+    val w = 128
+    val h = 112
+    val pixels = IntArray(w * h)
+    val luma = ByteArray(w * h)
+    for (y in 0 until h) {
+      for (x in 0 until w) {
+        val ink = (x in 12 until 116 && y in 12 until 100) && ((x % 7 < 2) || (y % 9 < 2))
+        val r = if (ink) 25 else 230
+        val g = if (ink) 35 else 225
+        val b = if (ink) 45 else 215
+        val argb = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        pixels[y * w + x] = argb
+        luma[y * w + x] = ((r * 77 + g * 150 + b * 29) shr 8).toByte()
+      }
+    }
+    val expected = regionEdgeWidth(ByteBuffer.wrap(luma), w, 1, 0, 0, w, h)!!
+    val actual = sampledArgbEdgeWidth(
+      w, h,
+      readRow = { y, dst -> System.arraycopy(pixels, y * w, dst, 0, w) },
+      readColumn = { x, dst -> for (y in 0 until h) dst[y] = pixels[y * w + x] },
+    )!!
+    assertEquals(expected, actual)
   }
 }

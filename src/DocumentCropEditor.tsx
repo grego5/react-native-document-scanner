@@ -43,15 +43,25 @@ export const CropEditor = forwardRef<CropEditorRef, CropEditorProps>(function Cr
   ...props
 }: CropEditorProps, ref) {
   // Stable wrappers calling the latest handlers, so new handlers each render do not reach native.
-  const handlers = useRef({ onLoad, onError, onPresetChange })
-  useLayoutEffect(() => {
+  const handlers = useRef<{
+    onLoad?: CropEditorProps['onLoad']
+    onError?: CropEditorProps['onError']
+    onPresetChange?: CropEditorProps['onPresetChange']
+  } | null>(null)
+  if (handlers.current === null) {
     handlers.current = { onLoad, onError, onPresetChange }
+  }
+  useLayoutEffect(() => {
+    const current = handlers.current!
+    current.onLoad = onLoad
+    current.onError = onError
+    current.onPresetChange = onPresetChange
   })
   const native = useMemo(
     () => ({
-      onPresetChange: callback((preset: CropDraftPreset) => handlers.current.onPresetChange?.(preset)),
-      onLoad: callback((width: number, height: number) => handlers.current.onLoad?.(width, height)),
-      onError: callback((failure: ScannerFailure) => handlers.current.onError?.(new ScannerError(failure.code))),
+      onPresetChange: callback((preset: CropDraftPreset) => handlers.current?.onPresetChange?.(preset)),
+      onLoad: callback((width: number, height: number) => handlers.current?.onLoad?.(width, height)),
+      onError: callback((failure: ScannerFailure) => handlers.current?.onError?.(new ScannerError(failure.code))),
     }),
     [],
   )

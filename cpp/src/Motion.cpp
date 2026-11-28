@@ -79,7 +79,8 @@ struct Similarity {
   std::vector<Track> inliers;
 };
 std::optional<Similarity> similarity(std::span<const Track> ps, double area, double tolerance, int required) {
-  std::vector<Track> best;
+  int bestCount = 0;
+  Model bestModel{};
   const int n = static_cast<int>(ps.size()), stride = std::max(1, static_cast<int>(std::ceil(n / 8.0)));
   for (int i = 0; i < std::min(8, n); ++i)
     for (int j = i + 1; j < n; j += stride) {
@@ -90,21 +91,30 @@ std::optional<Similarity> similarity(std::span<const Track> ps, double area, dou
       const double c = ((b.u - a.u) * dx + (b.v - a.v) * dy) / energy,
                    s = ((b.v - a.v) * dx - (b.u - a.u) * dy) / energy;
       const Model m{c, s, a.u - c * a.x + s * a.y, a.v - s * a.x - c * a.y};
-      if (!(std::hypot(c, s) >= .5 && std::hypot(c, s) <= 2))
+      const double scale = std::hypot(c, s);
+      if (!(scale >= .5 && scale <= 2))
         continue;
-      std::vector<Track> inliers;
+      int count = 0;
       for (auto p : ps)
         if (residual(p, m) <= tolerance)
-          inliers.push_back(p);
-      if (inliers.size() > best.size())
-        best = std::move(inliers);
+          ++count;
+      if (count > bestCount) {
+        bestCount = count;
+        bestModel = m;
+      }
     }
-  if (best.size() < required)
+  if (bestCount < required)
     return {};
+  std::vector<Track> best;
+  best.reserve(static_cast<size_t>(bestCount));
+  for (auto p : ps)
+    if (residual(p, bestModel) <= tolerance)
+      best.push_back(p);
   auto m = leastSquares(best);
   if (!m)
     return {};
   std::vector<Track> inliers;
+  inliers.reserve(ps.size());
   for (auto p : ps)
     if (residual(p, *m) <= tolerance)
       inliers.push_back(p);

@@ -25,7 +25,8 @@ Orientation orientation(jint value) {
 Corners corners(Doubles values) {
   if (!values || values->size() != 8)
     throw std::invalid_argument("A corners requires eight coordinates.");
-  const auto a = values->getRegion(0, 8);
+  jdouble a[8]{};
+  values->getRegion(0, 8, a);
   return {Point{a[0], a[1]}, Point{a[2], a[3]}, Point{a[4], a[5]}, Point{a[6], a[7]}};
 }
 local_ref<JArrayDouble> doubles(std::span<const double> values) {
@@ -34,6 +35,14 @@ local_ref<JArrayDouble> doubles(std::span<const double> values) {
   return result;
 }
 local_ref<JArrayDouble> points(std::span<const Point> values) {
+  if (values.size() <= 8) {
+    double stack[16]{};
+    for (size_t i = 0; i < values.size(); ++i) {
+      stack[i * 2] = values[i].x;
+      stack[i * 2 + 1] = values[i].y;
+    }
+    return doubles(std::span<const double>(stack, values.size() * 2));
+  }
   std::vector<double> result;
   result.reserve(values.size() * 2);
   for (Point p : values) {
@@ -75,14 +84,19 @@ local_ref<JArrayDouble> sourcePointNative(alias_ref<jclass>, jdouble x, jdouble 
 }
 local_ref<JArrayDouble> coordinatesNative(alias_ref<jclass>, Doubles values, jint w, jint h, jboolean normalized) {
   return checked([&]() -> local_ref<JArrayDouble> {
-    if (!values || (values->size() != 2 && values->size() != 8))
+    const size_t n = values ? values->size() : 0;
+    if (n != 2 && n != 8)
       throw std::invalid_argument("Expected a point or corners.");
     const auto s = size(w, h);
-    const auto a = values->getRegion(0, values->size());
-    std::vector<Point> result;
-    for (size_t i = 0; i < values->size(); i += 2)
-      result.push_back(normalized ? g::toNormalized(Point{a[i], a[i + 1]}, s) : g::toImage(Point{a[i], a[i + 1]}, s));
-    return points(result);
+    jdouble a[8]{};
+    values->getRegion(0, n, a);
+    double out[8]{};
+    for (size_t i = 0; i < n; i += 2) {
+      const auto p = normalized ? g::toNormalized(Point{a[i], a[i + 1]}, s) : g::toImage(Point{a[i], a[i + 1]}, s);
+      out[i] = p.x;
+      out[i + 1] = p.y;
+    }
+    return doubles(std::span<const double>(out, n));
   });
 }
 local_ref<JArrayInt> inferenceCropNative(alias_ref<jclass>, Doubles seed, jint w, jint h) {
@@ -138,7 +152,8 @@ local_ref<JArrayDouble> outputPolygonNative(alias_ref<jclass>, Doubles values, j
   return checked([&]() -> local_ref<JArrayDouble> {
     if (!homography || homography->size() != 9)
       throw std::invalid_argument("Homography requires nine values.");
-    const auto a = homography->getRegion(0, 9);
+    jdouble a[9]{};
+    homography->getRegion(0, 9, a);
     const g::Matrix m{a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]};
     const auto clipped = g::clipImageToCorners(corners(values), size(w, h));
     return points(g::normalizedOutputPolygon(clipped, m, size(tw, th)));

@@ -7,7 +7,8 @@ namespace {
 Corners corners(alias_ref<JArrayDouble> a) {
   if (!a || a->size() != 8)
     throw std::invalid_argument("Invalid guide corners.");
-  const auto v = a->getRegion(0, 8);
+  jdouble v[8]{};
+  a->getRegion(0, 8, v);
   return {Point{v[0], v[1]}, Point{v[2], v[3]}, Point{v[4], v[5]}, Point{v[6], v[7]}};
 }
 } // namespace

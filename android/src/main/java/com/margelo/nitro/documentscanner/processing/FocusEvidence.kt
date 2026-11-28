@@ -39,21 +39,20 @@ internal data class FocusReading(val verdict: FocusVerdict, val floor: Double, v
  */
 internal class FocusEvidence {
   private val widths = DoubleArray(FLOOR_SAMPLES)
+  private val sortScratch = DoubleArray(FLOOR_SAMPLES)
   private var learned = 0
   private var nextSample = 0
+  private var cachedFloor = FLOOR_DEFAULT
 
   /** Forgets the learned floor, for a new binding, whose camera or light may differ. */
   fun reset() {
     learned = 0
     nextSample = 0
+    cachedFloor = FLOOR_DEFAULT
   }
 
   /** The sharp floor, in analysis pixels. */
-  fun floor(): Double {
-    if (learned < FLOOR_LEARNED) return FLOOR_DEFAULT
-    val sorted = widths.copyOf(minOf(learned, FLOOR_SAMPLES)).also { it.sort() }
-    return sorted[(sorted.size * FLOOR_PERCENTILE).toInt()].coerceIn(FLOOR_MIN, FLOOR_CAP)
-  }
+  fun floor(): Double = cachedFloor
 
   /**
    * One analysis frame [width] pixels wide: its [edges] over the page or guide, the camera's [frame] state, and its
@@ -79,7 +78,12 @@ internal class FocusEvidence {
     }
     if (edges.median <= SHARP * floor) return FocusVerdict.SHARP
     if (blur != null && blur * width >= smear) return FocusVerdict.SMEARED
-    val narrow = listOfNotNull(rows, columns).minOrNull() ?: edges.median
+    val narrow = when {
+      rows != null && columns != null -> minOf(rows, columns)
+      rows != null -> rows
+      columns != null -> columns
+      else -> edges.median
+    }
     return if (edges.median >= DEFOCUSED * floor && narrow >= DEFOCUSED_EACH * floor) FocusVerdict.DEFOCUSED
       else FocusVerdict.UNKNOWN
   }
@@ -93,6 +97,11 @@ internal class FocusEvidence {
     widths[nextSample] = width
     nextSample = (nextSample + 1) % FLOOR_SAMPLES
     if (learned < FLOOR_SAMPLES) learned++
+    if (learned >= FLOOR_LEARNED) {
+      System.arraycopy(widths, 0, sortScratch, 0, learned)
+      java.util.Arrays.sort(sortScratch, 0, learned)
+      cachedFloor = sortScratch[(learned * FLOOR_PERCENTILE).toInt()].coerceIn(FLOOR_MIN, FLOOR_CAP)
+    }
   }
 
   companion object {

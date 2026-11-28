@@ -6,9 +6,8 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import androidx.exifinterface.media.ExifInterface
 import com.margelo.nitro.documentscanner.processing.EdgeWidth
-import com.margelo.nitro.documentscanner.processing.regionEdgeWidth
+import com.margelo.nitro.documentscanner.processing.sampledArgbEdgeWidth
 import java.io.File
-import java.nio.ByteBuffer
 
 /**
  * The saved photo's own edge width ([regionEdgeWidth]) over a full-resolution square of up to [PHOTO_SHARPNESS_SIDE]
@@ -35,13 +34,13 @@ internal fun photoSharpness(file: File, orientation: Int, centre: DocumentPoint)
     val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
     val bitmap = decoder.decodeRegion(Rect(left, top, left + side, top + side), options) ?: return null
     try {
-      val pixels = IntArray(bitmap.width * bitmap.height)
-      bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-      val luma = ByteArray(pixels.size) { i ->
-        val p = pixels[i]
-        ((p shr 16 and 0xff) * 77 + (p shr 8 and 0xff) * 150 + (p and 0xff) * 29 shr 8).toByte()
-      }
-      return regionEdgeWidth(ByteBuffer.wrap(luma), bitmap.width, 1, 0, 0, bitmap.width, bitmap.height)
+      val bw = bitmap.width
+      val bh = bitmap.height
+      return sampledArgbEdgeWidth(
+        bw, bh,
+        readRow = { rowY, pixels -> bitmap.getPixels(pixels, 0, bw, 0, rowY, bw, 1) },
+        readColumn = { colX, pixels -> bitmap.getPixels(pixels, 0, 1, colX, 0, 1, bh) },
+      )
     } finally {
       bitmap.recycle()
     }

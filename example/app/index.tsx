@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -41,6 +41,12 @@ import { CAPTURE_PAPER, MAX_PAGES } from '../lib/scanSession';
 import { styles } from '../styles';
 import { captureWaitLabels } from '../lib/labels';
 
+const OUTPUT_OPTIONS = { ...CAPTURE_PAPER, format: 'auto' } as const;
+const LOW_QUALITY_ON = { enabled: true } as const;
+const LOW_QUALITY_OFF = { enabled: false } as const;
+const IMAGE_CORRECTION_SHADOWS = { filter: 'none', removeShadows: true } as const;
+const IMAGE_CORRECTION_NO_SHADOWS = { filter: 'none', removeShadows: false } as const;
+
 /** One headless owner. Attached camera and review views borrow it. */
 export default function App() {
   const [native, setNative] = useState<NativeScanSession | null>(null);
@@ -57,19 +63,19 @@ export default function App() {
     if (session)
       void session.close().catch((error) => console.warn('Could not close scan.', error));
   };
-  const newScan = () => {
+  const newScan = useCallback(() => {
     close(owner.current);
     owner.current = DocumentScanner.createSession();
     setNative(owner.current);
     setScanKey((key) => key + 1);
-  };
+  }, []);
   useEffect(() => {
     newScan();
     return () => {
       close(owner.current);
       owner.current = null;
     };
-  }, []);
+  }, [newScan]);
   useEffect(() => {
     try {
       removeOldPdfExports();
@@ -78,7 +84,14 @@ export default function App() {
       console.warn('Could not delete expired exports.', error);
     }
   }, []);
-  useEffect(() => saveSettings({ ...tuning, removeShadows }), [tuning, removeShadows]);
+  const didMountSettings = useRef(false);
+  useEffect(() => {
+    if (!didMountSettings.current) {
+      didMountSettings.current = true;
+      return;
+    }
+    saveSettings({ ...tuning, removeShadows });
+  }, [tuning, removeShadows]);
   if (!native) return <View style={styles.screen} />;
   return (
     <ScanScreen
@@ -139,7 +152,7 @@ export function ScanScreen({
   const view = screen.type;
   const full = pageIds.length >= MAX_PAGES;
 
-  const confirmDiscard = (then: () => void) => {
+  const confirmDiscard = useCallback((then: () => void) => {
     const count = pageIds.length;
     if (count === 0) {
       then();
@@ -149,11 +162,15 @@ export function ScanScreen({
       { text: 'Keep', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: then },
     ]);
-  };
+  }, [pageIds.length]);
 
-  // Back cancels crop drafts; saved page edits already belong to the native session.
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+  const handleNewScan = useCallback(() => {
+    confirmDiscard(session.reset);
+  }, [confirmDiscard, session.reset]);
+
+  const backHandlerRef = useRef<() => boolean>(() => false);
+  useLayoutEffect(() => {
+    backHandlerRef.current = () => {
       // An export keeps the pager and its pages in place until it ends.
       if (session.working || capturing) return true;
       if (textOpen) closeText();
@@ -170,9 +187,14 @@ export function ScanScreen({
         });
       } else return false;
       return true;
-    });
-    return () => subscription.remove();
+    };
   });
+
+  // Back cancels crop drafts; saved page edits already belong to the native session.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => backHandlerRef.current());
+    return () => subscription.remove();
+  }, []);
 
   const allowCamera = async () => {
     if (permission.status === 'blocked') {
@@ -241,9 +263,21 @@ export function ScanScreen({
   const showing = view === 'camera' && !optionsOpen && !textOpen;
   // The saved Hi-res camera option applies only to photos; documents use their default.
   const { mode, highResolutionPhoto, ...shared } = tuning;
+  const insetsStyle = useMemo(
+    () => [
+      styles.screen,
+      {
+        paddingTop: insets.top,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      },
+    ],
+    [insets.top, insets.bottom, insets.left, insets.right],
+  );
   const cameraProps = {
     ...shared,
-    lowQualityControl: { enabled: shared.lowQualityControl },
+    lowQualityControl: shared.lowQualityControl ? LOW_QUALITY_ON : LOW_QUALITY_OFF,
     session: session.native,
     ref: cameraRef,
     torch,
@@ -262,23 +296,14 @@ export function ScanScreen({
   return (
     <View style={styles.screen}>
       {/* Provider insets are known on the first frame, so a remount on mode change keeps its place. */}
-      <View
-        style={[
-          styles.screen,
-          {
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom,
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-          },
-        ]}>
+      <View style={insetsStyle}>
         <View style={styles.cameraStage}>
           <Camera
             {...cameraProps}
             mode={mode}
-            {...(mode === 'photo' ? { highResolutionPhoto } : {})}
-            imageCorrection={{ filter: 'none', removeShadows }}
-            outputOptions={{ ...CAPTURE_PAPER, format: 'auto' }}
+            highResolutionPhoto={mode === 'photo' ? highResolutionPhoto : undefined}
+            imageCorrection={removeShadows ? IMAGE_CORRECTION_SHADOWS : IMAGE_CORRECTION_NO_SHADOWS}
+            outputOptions={OUTPUT_OPTIONS}
             guideLiveCorners={showing}
           />
           <View style={styles.cameraNotices} pointerEvents="box-none">
@@ -402,7 +427,7 @@ export function ScanScreen({
         session={session}
         sampling={sampling}
         rectangle={mode === 'photo'}
-        onNewScan={() => confirmDiscard(session.reset)}
+        onNewScan={handleNewScan}
       />
       {textSession && <TextScanPanel session={textSession} granted={granted} onClose={closeText} />}
       <SheetModal visible={optionsOpen} onClose={() => setOptionsOpen(false)}>
@@ -419,15 +444,7 @@ export function ScanScreen({
         />
       </SheetModal>
       {session.working && (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: '#0006',
-            },
-          ]}>
+        <View style={styles.workingOverlay}>
           <ActivityIndicator size="large" color="white" accessibilityLabel="Working" />
         </View>
       )}

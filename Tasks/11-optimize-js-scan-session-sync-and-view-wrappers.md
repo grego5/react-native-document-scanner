@@ -2,7 +2,7 @@
 
 [Back to task index](../TASKS.md)
 
-Status: Planned
+Status: Completed (`npm run check` verified)
 Complexity: Medium
 Dependencies: None
 

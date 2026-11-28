@@ -39,6 +39,8 @@ internal data class GuideOutput(
 /** Thin analysis-owner adapter; acceptance history is owned by the portable core. */
 internal class GuideStabilizer(config: GuideStabilizerConfig = GuideStabilizerConfig()) : AutoCloseable {
   private var closed = false
+  private val timingScratch = LongArray(2)
+  private val cornerScratch = DoubleArray(8)
   private val owner = lazy { NativeLiveGuide().also { it.configureNative(this.config.minFrameAreaFraction, this.config.holdNs) } }
   internal val native: NativeLiveGuide get() { check(!closed); return owner.value.also { it.ready() } }
   var config = config
@@ -51,11 +53,10 @@ internal class GuideStabilizer(config: GuideStabilizerConfig = GuideStabilizerCo
   fun update(input: GuideInput): GuideOutput = call(input, false)!!
   fun retainTracked(input: GuideInput): GuideOutput? = call(input, true)
   private fun call(input: GuideInput, retain: Boolean): GuideOutput? {
-    val metadata = LongArray(2)
-    val v = native.updateNative(input.corners?.motionValues(), input.width, input.height, input.sensorTimestampNs,
-      input.arrivalNs, retain, metadata) ?: return null
+    val v = native.updateNative(input.corners?.writeMotionValues(cornerScratch), input.width, input.height, input.sensorTimestampNs,
+      input.arrivalNs, retain, timingScratch) ?: return null
     return GuideOutput(GuideTrackingStatus.entries[v[0].toInt()], GuideDecision.entries[v[1].toInt()],
-      if (v.size == 12) v.copyOfRange(4, 12).motionCorners() else null, metadata[0], metadata[1], v[2].toInt(), v[3] != 0.0)
+      if (v.size == 12) v.motionCorners(4) else null, timingScratch[0], timingScratch[1], v[2].toInt(), v[3] != 0.0)
   }
   override fun close() { if (!closed) { closed = true; if (owner.isInitialized()) owner.value.close() } }
 }

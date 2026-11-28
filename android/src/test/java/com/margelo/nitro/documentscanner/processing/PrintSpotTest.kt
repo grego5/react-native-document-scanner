@@ -70,4 +70,38 @@ class PrintSpotTest {
     assertEquals(.5, spot.x, 1e-9)
     assertEquals(.5, spot.y, 1e-9)
   }
+
+  @Test fun regionEdgeWidthReusesScratchAndPreservesBufferPosition() {
+    val w = 96
+    val h = 72
+    val grayRowStride = w + 11
+    val grayBytes = ByteArray(grayRowStride * h) { 255.toByte() }
+    val rgbaRowStride = w * 4 + 12
+    val rgbaBytes = ByteArray(rgbaRowStride * h) { 255.toByte() }
+    for (y in 8 until h - 8) {
+      for (x in 8 until w - 8) {
+        val dark = (x % 6 < 2) || (y % 8 < 2)
+        val r = if (dark) 30 else 220
+        val g = if (dark) 40 else 210
+        val b = if (dark) 50 else 200
+        val l = (77 * r + 150 * g + 29 * b) shr 8
+        grayBytes[y * grayRowStride + x] = l.toByte()
+        val off = y * rgbaRowStride + x * 4
+        rgbaBytes[off] = r.toByte()
+        rgbaBytes[off + 1] = g.toByte()
+        rgbaBytes[off + 2] = b.toByte()
+        rgbaBytes[off + 3] = 255.toByte()
+      }
+    }
+    val grayBuf = ByteBuffer.wrap(grayBytes).apply { position(7) }
+    val rgbaBuf = ByteBuffer.wrap(rgbaBytes).apply { position(13) }
+    val scratch = EdgeWidthScratch()
+    val firstGray = regionEdgeWidth(grayBuf, grayRowStride, 1, 6, 5, w - 4, h - 5, scratch)!!
+    val firstRgba = regionEdgeWidth(rgbaBuf, rgbaRowStride, 4, 6, 5, w - 4, h - 5, scratch)!!
+    val secondGray = regionEdgeWidth(grayBuf, grayRowStride, 1, 6, 5, w - 4, h - 5, scratch)!!
+    assertEquals(7, grayBuf.position())
+    assertEquals(13, rgbaBuf.position())
+    assertEquals(firstGray, firstRgba)
+    assertEquals(firstGray, secondGray)
+  }
 }

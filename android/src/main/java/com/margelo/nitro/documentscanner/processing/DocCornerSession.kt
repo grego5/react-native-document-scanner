@@ -89,8 +89,15 @@ internal class DocCornerSession(
 
     fun decodeOutput(values: FloatArray): DocumentCandidate? {
       val decoded = NativeTensorPreprocessor.decodeOutputNative(values) ?: return null
-      val points = (0..3).map { DocumentPoint(decoded[it * 2], decoded[it * 2 + 1]) }
-      return DocumentCandidate(DocumentCorners(points[0], points[1], points[2], points[3]), decoded[8])
+      return DocumentCandidate(
+        DocumentCorners(
+          DocumentPoint(decoded[0], decoded[1]),
+          DocumentPoint(decoded[2], decoded[3]),
+          DocumentPoint(decoded[4], decoded[5]),
+          DocumentPoint(decoded[6], decoded[7]),
+        ),
+        decoded[8],
+      )
     }
 
   }

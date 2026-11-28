@@ -22,13 +22,20 @@ struct FlowEstimator::State {
   // Each tracked frame's LK pyramid with its derivatives, built once: it is the forward pass's next and the backward
   // pass's previous for its own frame, and the forward pass's previous for the frame after.
   std::vector<cv::Mat> previousPyramid, currentPyramid;
+  std::vector<cv::Point2f> from, to, back;
+  std::vector<unsigned char> ok, backOk;
+  std::vector<float> error, backError;
+  std::vector<double> speeds;
+  std::array<std::vector<double>, 9> speedsIn;
+  std::vector<Track> tracks;
   bool hasPrevious = false;
   int64_t previousNs = 0;
   std::array<int64_t, 7> geometry{};
   State(int edge, int features, int64_t gap) : maxEdge(edge), maxFeatures(features), maxGap(gap) {}
 
   std::array<double, 4> selectRegion(const std::optional<Corners> &region, int width, int height, int rotation) {
-    mask = cv::Mat::zeros(height, width, CV_8UC1);
+    mask.create(height, width, CV_8UC1);
+    mask.setTo(0);
     if (region) {
       double cx = 0, cy = 0;
       for (auto p : *region) {
@@ -37,23 +44,24 @@ struct FlowEstimator::State {
       }
       cx /= 4;
       cy /= 4;
-      std::vector<cv::Point> polygon;
+      std::array<cv::Point, 4> polygon{};
       double left = INFINITY, top = INFINITY, right = -INFINITY, bottom = -INFINITY;
       // The mask reaches just past the outline: the page's own corners and edges are its strongest features, and
       // a mostly blank page has too few others to fit its motion.
-      for (auto p : *region) {
+      for (size_t i = 0; i < 4; ++i) {
+        const auto p = (*region)[i];
         const double x = cx + (p.x - cx) * 1.05, y = cy + (p.y - cy) * 1.05;
         const double bx = (rotation == 90 ? y : rotation == 180 ? 1 - x : rotation == 270 ? 1 - y : x) * width;
         const double by = (rotation == 90 ? 1 - x : rotation == 180 ? 1 - y : rotation == 270 ? x : y) * height;
         // MatOfPoint stores integer points by narrowing to int, not cvRound.
-        polygon.emplace_back(static_cast<int>(bx), static_cast<int>(by));
+        polygon[i] = {static_cast<int>(bx), static_cast<int>(by)};
         left = std::min(left, bx);
         top = std::min(top, by);
         right = std::max(right, bx);
         bottom = std::max(bottom, by);
       }
-      if (cv::contourArea(polygon) >= .05 * width * height) {
-        cv::fillConvexPoly(mask, polygon, cv::Scalar(255));
+      if (cv::contourArea(cv::Mat(4, 1, CV_32SC2, polygon.data())) >= .05 * width * height) {
+        cv::fillConvexPoly(mask, polygon.data(), 4, cv::Scalar(255));
         return {left, top, right, bottom};
       }
       return {0, 0, double(width), double(height)};
@@ -70,23 +78,28 @@ struct FlowEstimator::State {
     };
     const int width = previous.cols, height = previous.rows;
     const auto bounds = selectRegion(region, width, height, rotation);
-    std::vector<cv::Point2f> from;
+    from.clear();
     cv::goodFeaturesToTrack(previous, from, maxFeatures, .01, std::max(width, height) * .05, mask);
     const int detected = static_cast<int>(from.size());
     if (detected < 8)
       return unknown(Status::tooFewFeatures);
-    std::vector<cv::Point2f> to, back;
-    std::vector<unsigned char> ok, backOk;
-    std::vector<float> error, backError;
+    to.clear();
+    back.clear();
+    ok.clear();
+    backOk.clear();
+    error.clear();
+    backError.clear();
     const cv::TermCriteria criteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 20, .03);
     cv::calcOpticalFlowPyrLK(previousPyramid, currentPyramid, from, to, ok, error, LK_WINDOW, LK_LEVELS, criteria);
     cv::calcOpticalFlowPyrLK(currentPyramid, previousPyramid, to, back, backOk, backError, LK_WINDOW, LK_LEVELS,
                              criteria);
     const double sx = double(cropWidth) / width, sy = double(cropHeight) / height, seconds = gap / 1e9;
-    std::vector<double> speeds;
+    const double spanW = bounds[2] - bounds[0], spanH = bounds[3] - bounds[1];
+    speeds.clear();
     std::array<int, 9> detectedIn{};
-    std::array<std::vector<double>, 9> speedsIn;
-    std::vector<Track> tracks;
+    for (auto &cellSpeeds : speedsIn)
+      cellSpeeds.clear();
+    tracks.clear();
     auto upright = [&](double x, double y) -> std::array<double, 2> {
       if (rotation == 90)
         return {cropHeight - y, x};
@@ -97,9 +110,8 @@ struct FlowEstimator::State {
       return {x, y};
     };
     for (int i = 0; i < detected; ++i) {
-      const int col = std::clamp(int((from[i].x - bounds[0]) * 3 / (bounds[2] - bounds[0])), 0, 2);
-      const int row = std::clamp(int((from[i].y - bounds[1]) * 3 / (bounds[3] - bounds[1])), 0, 2),
-                cell = row * 3 + col;
+      const int col = std::clamp(int((from[i].x - bounds[0]) * 3 / spanW), 0, 2);
+      const int row = std::clamp(int((from[i].y - bounds[1]) * 3 / spanH), 0, 2), cell = row * 3 + col;
       ++detectedIn[cell];
       if (!ok[i] || !backOk[i])
         continue;
@@ -123,13 +135,17 @@ struct FlowEstimator::State {
     for (int i = 0; i < 9; ++i)
       if (detectedIn[i] >= 3 && speedsIn[i].size() < detectedIn[i] * .5)
         ++lost;
-    std::sort(speeds.begin(), speeds.end());
-    double speed = speeds[std::clamp(int(std::ceil(.9 * speeds.size())) - 1, 0, valid - 1)];
+    const int p90 = std::clamp(int(std::ceil(.9 * speeds.size())) - 1, 0, valid - 1);
+    std::nth_element(speeds.begin(), speeds.begin() + p90, speeds.end());
+    double speed = speeds[p90];
     for (auto &s : speedsIn)
       if (s.size() >= 2) {
-        std::sort(s.begin(), s.end());
         const size_t n = s.size();
-        speed = std::max(speed, n % 2 ? s[n / 2] : (s[n / 2 - 1] + s[n / 2]) / 2);
+        const size_t mid = n / 2;
+        std::nth_element(s.begin(), s.begin() + mid, s.end());
+        const double median =
+            n % 2 ? s[mid] : (*std::max_element(s.begin(), s.begin() + mid) + s[mid]) / 2;
+        speed = std::max(speed, median);
       }
     Estimate result{Status::measured, speed, bufferWidth, previousNs, sensor, confidence, valid, lost};
     if (fitTransform) {
@@ -181,26 +197,44 @@ Estimate FlowEstimator::update(const PixelLease &lease, int64_t sensor, const st
   // The same luma weights for either channel order; grey pixels, as a YUV frame's luma plane, are luma already.
   const bool gray = l.format == PixelFormat::gray8;
   const int red = l.format == PixelFormat::bgra8 ? 2 : 0, blue = 2 - red;
-  // Row pointers into a reused image: per-pixel Mat::at and its offset arithmetic cost more than the conversion.
-  s.full.create(int(crop.height), int(crop.width), CV_8UC1);
-  for (uint32_t y = 0; y < crop.height; ++y) {
-    const auto *p = reinterpret_cast<const uint8_t *>(bytes.data()) + (crop.top + y) * l.rowStride +
-                    size_t(crop.left) * l.pixelStride;
-    auto *out = s.full.ptr<uint8_t>(int(y));
-    if (gray && l.pixelStride == 1) {
-      std::memcpy(out, p, crop.width);
-      continue;
-    }
-    for (uint32_t x = 0; x < crop.width; ++x, p += l.pixelStride)
-      out[x] = gray ? p[0] : static_cast<uint8_t>((77 * p[red] + 150 * p[1] + 29 * p[blue]) >> 8);
-  }
   const double scale = std::min(1.0, double(s.maxEdge) / std::max(crop.width, crop.height));
   const int w = std::max(1, int(std::floor(crop.width * scale + .5))),
             h = std::max(1, int(std::floor(crop.height * scale + .5)));
-  if (w == int(crop.width) && h == int(crop.height))
-    s.full.copyTo(s.current);
-  else
-    cv::resize(s.full, s.current, {w, h}, 0, 0, cv::INTER_AREA);
+  const bool unscaled = w == int(crop.width) && h == int(crop.height);
+  if (gray && l.pixelStride == 1) {
+    // Borrow the unit-stride luma crop locally for synchronous resize/copy; s.current always owns its buffer.
+    const auto *cropPtr =
+        reinterpret_cast<const uint8_t *>(bytes.data()) + size_t(crop.top) * l.rowStride + size_t(crop.left);
+    const cv::Mat srcCrop(int(crop.height), int(crop.width), CV_8UC1, const_cast<uint8_t *>(cropPtr), l.rowStride);
+    if (unscaled)
+      srcCrop.copyTo(s.current);
+    else
+      cv::resize(srcCrop, s.current, {w, h}, 0, 0, cv::INTER_AREA);
+  } else {
+    // Row pointers into a reused image: per-pixel Mat::at and its offset arithmetic cost more than the conversion.
+    s.full.create(int(crop.height), int(crop.width), CV_8UC1);
+    if (gray) {
+      for (uint32_t y = 0; y < crop.height; ++y) {
+        const auto *p = reinterpret_cast<const uint8_t *>(bytes.data()) + (crop.top + y) * l.rowStride +
+                        size_t(crop.left) * l.pixelStride;
+        auto *out = s.full.ptr<uint8_t>(int(y));
+        for (uint32_t x = 0; x < crop.width; ++x, p += l.pixelStride)
+          out[x] = p[0];
+      }
+    } else {
+      for (uint32_t y = 0; y < crop.height; ++y) {
+        const auto *p = reinterpret_cast<const uint8_t *>(bytes.data()) + (crop.top + y) * l.rowStride +
+                        size_t(crop.left) * l.pixelStride;
+        auto *out = s.full.ptr<uint8_t>(int(y));
+        for (uint32_t x = 0; x < crop.width; ++x, p += l.pixelStride)
+          out[x] = static_cast<uint8_t>((77 * p[red] + 150 * p[1] + 29 * p[blue]) >> 8);
+      }
+    }
+    if (unscaled)
+      std::swap(s.full, s.current);
+    else
+      cv::resize(s.full, s.current, {w, h}, 0, 0, cv::INTER_AREA);
+  }
   // Track texture, not light: removing each neighbourhood's mean and spread cancels moving shadows, flicker and
   // exposure changes, which LK would read as motion. Features are still chosen on raw luma, so flat or noisy areas do
   // not gain features; the spread offset bounds the gain there.

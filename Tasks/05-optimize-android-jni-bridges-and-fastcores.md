@@ -2,7 +2,7 @@
 
 [Back to task index](../TASKS.md)
 
-Status: Planned
+Status: In Progress (JNI & Kotlin copy removals completed & Android JVM verified; FastCores split out for device verification)
 Complexity: Medium
 Dependencies: None
 

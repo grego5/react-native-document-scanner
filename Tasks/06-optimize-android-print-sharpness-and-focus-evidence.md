@@ -2,7 +2,7 @@
 
 [Back to task index](../TASKS.md)
 
-Status: Planned
+Status: Completed (Android JVM verified; Android device tests pending)
 Complexity: Medium
 Dependencies: None
 

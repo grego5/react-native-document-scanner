@@ -1,12 +1,11 @@
-import { useEffect, useRef, type ComponentRef } from 'react'
+import { memo, useCallback, useEffect, useRef, type ComponentRef } from 'react'
 import { Pressable, ScrollView, Text } from 'react-native'
-import { memo } from 'react'
 import { PageThumbnail, type ScanSession } from 'react-native-document-scanner'
 import { styles } from '../styles'
 
 /** The same ordered pages as the preview pager, with the current page kept in view. */
-export function PageStrip({ session, pageIds, index, disabled, onSelect }: {
-  session: ScanSession; pageIds: readonly string[]; index: number; disabled: boolean; onSelect: (index: number) => void
+export const PageStrip = memo(function PageStrip({ session, pageIds, index, disabled, onSelect }: {
+  session: ScanSession; pageIds: readonly string[]; index: number; disabled: boolean; onSelect: (pageId: string) => void
 }) {
   const strip = useRef<ComponentRef<typeof ScrollView>>(null)
   useEffect(() => {
@@ -21,17 +20,18 @@ export function PageStrip({ session, pageIds, index, disabled, onSelect }: {
       ))}
     </ScrollView>
   )
-}
+})
 
 const Tile = memo(function Tile({ session, pageId, position, selected, disabled, onSelect }: {
   session: ScanSession; pageId: string; position: number; selected: boolean; disabled: boolean
-  onSelect: (position: number) => void
+  onSelect: (pageId: string) => void
 }) {
+  const handlePress = useCallback(() => onSelect(pageId), [onSelect, pageId])
   return (
-    <Pressable disabled={disabled} onPress={() => onSelect(position)}
+    <Pressable disabled={disabled} onPress={handlePress}
       accessibilityRole="button" accessibilityLabel={`Page ${position + 1}`}
       accessibilityState={{ selected, disabled }}
-      style={[styles.pageThumbnail, selected && styles.pageThumbnailSelected]}>
+      style={selected ? styles.pageThumbnailSelectedCombined : styles.pageThumbnail}>
       <PageThumbnail session={session} pageId={pageId} resizeMode="cover" style={styles.pageTileImage} />
       <Text style={styles.pageTileLabel}>{position + 1}</Text>
     </Pressable>
