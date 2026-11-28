@@ -100,15 +100,17 @@ void collectWorkers() {
   const pid_t caller = gettid();
   std::atomic<int> arrived{0};
   cv::parallel_for_(cv::Range(0, threads), [&](const cv::Range& range) {
-    for (int task = range.start; task < range.end; ++task) {
-      const pid_t self = gettid();
-      if (self != caller) {
-        std::lock_guard<std::mutex> guard(workersLock);
-        workers.insert(self);
-      }
-      arrived.fetch_add(1);
+    const pid_t self = gettid();
+    if (self != caller) {
+      std::lock_guard<std::mutex> guard(workersLock);
+      workers.insert(self);
+    }
+    const int count = range.end - range.start;
+    if (arrived.fetch_add(count, std::memory_order_relaxed) + count < threads) {
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
-      while (arrived.load() < threads && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+      while (arrived.load(std::memory_order_relaxed) < threads && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+      }
     }
   }, threads);
 }

@@ -25,16 +25,19 @@ public:
   void prepare(const PixelLease &source, std::span<float> output);
 
 private:
-  struct Weights {
-    uint32_t start;
+  struct FlatWeights {
+    std::vector<uint32_t> starts;
+    std::vector<uint32_t> offsets;
+    std::vector<uint32_t> counts;
     std::vector<uint32_t> coefficients;
   };
-  static std::vector<Weights> weights(uint32_t source, uint32_t target);
+  static FlatWeights buildWeights(uint32_t source, uint32_t target);
   const uint32_t _targetWidth, _targetHeight;
   const size_t inputBytes_;
   uint32_t _width = 0, _height = 0;
-  std::vector<Weights> _xWeights, _yWeights;
+  FlatWeights _xWeights, _yWeights;
   std::vector<uint32_t> _horizontal;
+  std::vector<uint32_t> _rowSums;
   std::array<std::array<float, 256>, 3> _normalization;
 };
 } // namespace document_scanner

@@ -182,6 +182,93 @@ void orientationsAndStrides() {
   rejects([&] { p.prepare(alpha.lease(), actual); });
   p.prepare(source.lease(), actual); // workspace remains usable after failure
 }
+void transposedTilingBitExact() {
+  // Odd, non-tile-multiple crop dimensions (> 32) across transposed orientations and all formats.
+  const uint32_t srcW = 109, srcH = 83;
+  const Crop crop{7, 5, 97, 73}; // upright after swap: 73 x 97 (crosses 32-row tile boundaries)
+  TensorPreprocessor p({41, 53});
+  std::vector<float> actual(p.inputBytes() / 4), expected(actual.size());
+  for (Orientation o : {Orientation::transpose, Orientation::rotate90, Orientation::transverse, Orientation::rotate270})
+    for (PixelFormat format : {PixelFormat::gray8, PixelFormat::rgb8, PixelFormat::bgr8, PixelFormat::rgba8, PixelFormat::bgra8}) {
+      const size_t pixelStride = bytesPerPixel(format) + 1;
+      const size_t rowStride = srcW * pixelStride + 17;
+      std::vector<std::byte> bytes(rowStride * srcH, std::byte{0x5a});
+      for (uint32_t y = 0; y < srcH; ++y)
+        for (uint32_t x = 0; x < srcW; ++x) {
+          auto *px = bytes.data() + y * rowStride + x * pixelStride;
+          const uint8_t r = static_cast<uint8_t>((x * 19 + y * 37) % 256);
+          const uint8_t g = static_cast<uint8_t>((x * 53 + y * 13) % 256);
+          const uint8_t b = static_cast<uint8_t>((x * 11 + y * 89) % 256);
+          if (format == PixelFormat::gray8) {
+            px[0] = std::byte(r);
+          } else if (format == PixelFormat::rgb8 || format == PixelFormat::rgba8) {
+            px[0] = std::byte(r);
+            px[1] = std::byte(g);
+            px[2] = std::byte(b);
+            if (format == PixelFormat::rgba8)
+              px[3] = std::byte{255};
+          } else {
+            px[0] = std::byte(b);
+            px[1] = std::byte(g);
+            px[2] = std::byte(r);
+            if (format == PixelFormat::bgra8)
+              px[3] = std::byte{255};
+          }
+        }
+      OwnedPixels source(std::move(bytes), {format, {srcW, srcH}, rowStride, pixelStride, crop, o});
+      const uint32_t outW = crop.height, outH = crop.width;
+      std::vector<std::byte> upright(outW * outH * 4);
+      auto lease = source.lease();
+      for (uint32_t y = 0; y < outH; ++y)
+        for (uint32_t x = 0; x < outW; ++x) {
+          uint32_t sx = 0, sy = 0;
+          if (o == Orientation::transpose) {
+            sx = y;
+            sy = x;
+          } else if (o == Orientation::rotate90) {
+            sx = y;
+            sy = crop.height - 1 - x;
+          } else if (o == Orientation::transverse) {
+            sx = crop.width - 1 - y;
+            sy = crop.height - 1 - x;
+          } else {
+            sx = crop.width - 1 - y;
+            sy = x;
+          }
+          const auto px = lease.view().at(crop.left + sx, crop.top + sy);
+          const size_t idx = (static_cast<size_t>(y) * outW + x) * 4;
+          upright[idx] = std::byte(px.red);
+          upright[idx + 1] = std::byte(px.green);
+          upright[idx + 2] = std::byte(px.blue);
+          upright[idx + 3] = std::byte{255};
+        }
+      OwnedPixels reference(std::move(upright),
+                            {PixelFormat::rgba8, {outW, outH}, outW * 4, 4, {0, 0, outW, outH}, Orientation::upright});
+      p.prepare(source.lease(), actual);
+      p.prepare(reference.lease(), expected);
+      check(actual.size() == expected.size());
+      for (size_t i = 0; i < actual.size(); ++i)
+        check(std::bit_cast<uint32_t>(actual[i]) == std::bit_cast<uint32_t>(expected[i]));
+    }
+}
+void singlePixelAllOrientations() {
+  TensorPreprocessor p({3, 2});
+  std::vector<float> output(p.inputBytes() / 4);
+  constexpr float means[]{.485f, .456f, .406f}, deviations[]{.229f, .224f, .225f};
+  for (unsigned o = 1; o <= 8; ++o)
+    for (PixelFormat format : {PixelFormat::gray8, PixelFormat::rgb8, PixelFormat::bgr8, PixelFormat::rgba8, PixelFormat::bgra8}) {
+      const size_t bpp = bytesPerPixel(format);
+      std::vector<std::byte> bytes(bpp, std::byte{123});
+      if (format == PixelFormat::rgba8 || format == PixelFormat::bgra8)
+        bytes[3] = std::byte{255};
+      OwnedPixels source(std::move(bytes), {format, {1, 1}, bpp, bpp, {0, 0, 1, 1}, Orientation(o)});
+      p.prepare(source.lease(), output);
+      for (size_t i = 0; i < output.size(); ++i) {
+        const float expected = (123.f / 255.f - means[i % 3]) / deviations[i % 3];
+        check(std::bit_cast<uint32_t>(output[i]) == std::bit_cast<uint32_t>(expected));
+      }
+    }
+}
 } // namespace
 int main() {
   try {
@@ -190,6 +277,8 @@ int main() {
     resamplingGoldens();
     channelNormalization();
     orientationsAndStrides();
+    transposedTilingBitExact();
+    singlePixelAllOrientations();
     std::cout << "Tensor contracts passed\n";
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

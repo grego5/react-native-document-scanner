@@ -12,7 +12,7 @@
 | Evidence | Focused consumers |
 | --- | --- |
 | Adaptive pacing, torch, standard resolution, capture events | Android JVM policy/parity tests and iOS live guidance, controls, camera session and gate tests |
-| Orientation, padded RGB and model corners | Android source-loader and parity tests |
+| Orientation, padded RGB and model corners | Portable C++ tensor tests and Android source-loader and parity tests |
 | Warp, filters, gray PNG and PDF | Android render/export tests and portable C++ contract suites |
 | Synthetic TFLite signatures and warm-up output | iOS inference tests using `ios/Tests/Fixtures/` |
 
