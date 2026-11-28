@@ -94,14 +94,13 @@ final class SessionPageBinding {
   var valid: Bool { state.hasPage(id) }
 
   private func refresh() {
-    let source: SessionPageSource?
+    let result: ScanSessionState.SourceRead
     // A read fails only when the page or its session is gone, including mid-read.
-    do { source = thumbnailOnly ? try state.thumbnailSource(id) : try state.imageSource(id, original: original) }
-    catch { return missing() }
+    do {
+      result = try state.sourceIfChanged(id, original: original, thumbnailOnly: thumbnailOnly, currentKey: key)
+    } catch { return missing() }
     target = .available
-    if source?.key == key {
-      source?.close()
-    } else {
+    if case .changed(let source) = result {
       key = source?.key
       changed(source) // The receiver owns the source, including on a detached view.
     }

@@ -261,4 +261,58 @@ final class CaptureGateTests: XCTestCase {
     XCTAssertEqual(s.lastBreak, .documentMoved)
     XCTAssertEqual(s.count, 1, "the moved page begins a new sequence")
   }
+
+  // MARK: - FrameHistory
+
+  func testFrameHistoryRingBufferWrapAroundFastPathAndClear() {
+    let history = FrameHistory(capacity: 3)
+    XCTAssertEqual(history.cursor(), 1)
+    let emptyAtHead = history.since(1)
+    XCTAssertTrue(emptyAtHead.frames.isEmpty)
+    XCTAssertFalse(emptyAtHead.missed)
+
+    for i in 1...5 {
+      history.append { seq in
+        XCTAssertEqual(seq, i)
+        return self.frame(seq)
+      }
+    }
+    XCTAssertEqual(history.cursor(), 6)
+
+    // Fast path when caught up to nextSequence.
+    let caughtUp = history.since(6)
+    XCTAssertTrue(caughtUp.frames.isEmpty)
+    XCTAssertFalse(caughtUp.missed)
+
+    // Stale cursor behind wrapped ring reports missed == true and returns all retained frames in order.
+    let stale = history.since(1)
+    XCTAssertEqual(stale.frames.map(\.sequence), [3, 4, 5])
+    XCTAssertTrue(stale.missed)
+
+    // Exact oldest retained cursor reports missed == false.
+    let fromOldest = history.since(3)
+    XCTAssertEqual(fromOldest.frames.map(\.sequence), [3, 4, 5])
+    XCTAssertFalse(fromOldest.missed)
+
+    // Partial tail slice from inside wrapped ring.
+    let tail = history.since(4)
+    XCTAssertEqual(tail.frames.map(\.sequence), [4, 5])
+    XCTAssertFalse(tail.missed)
+
+    // Clear empties storage while keeping nextSequence monotonic so stale cursors report missed == true.
+    history.clear()
+    XCTAssertEqual(history.cursor(), 6)
+    let afterClearStale = history.since(5)
+    XCTAssertTrue(afterClearStale.frames.isEmpty)
+    XCTAssertTrue(afterClearStale.missed)
+    let afterClearFresh = history.since(6)
+    XCTAssertTrue(afterClearFresh.frames.isEmpty)
+    XCTAssertFalse(afterClearFresh.missed)
+
+    // Subsequent appends continue from monotonic sequence 6.
+    history.append { seq in self.frame(seq) }
+    let resumed = history.since(6)
+    XCTAssertEqual(resumed.frames.map(\.sequence), [6])
+    XCTAssertFalse(resumed.missed)
+  }
 }

@@ -41,14 +41,15 @@ struct GuideTransition {
     let elapsed = nowNs - lastNs
     guard elapsed > 0 else { return }
     lastNs = nowNs
+    let currentGap = gap()
     let near = snapDistance * Self.near, far = snapDistance * Self.far
-    let share: CGFloat = far <= near ? 1 : (gap() - near) / (far - near)
+    let share: CGFloat = far <= near ? 1 : (currentGap - near) / (far - near)
     let reach: CGFloat = min(1, max(0, share))
     let slow = CGFloat(durationNs), fast = CGFloat(min(durationNs, Self.fastNs))
     let timeConstant: CGFloat = slow + (fast - slow) * reach
     let step: CGFloat = 1 - exp(-CGFloat(elapsed) / timeConstant)
     for index in 0..<8 { points[index] += (target[index] - points[index]) * step }
-    if gap() <= Self.settled {
+    if currentGap * (1 - step) <= Self.settled {
       points = target
       isAnimating = false
     }
@@ -92,6 +93,11 @@ final class LiveGuideOverlay: UIView {
   private(set) var drawnAcceptanceId: Int64 = 0
   private var laidOutSize = CGSize.zero
   private let clock: () -> Int64
+  private var viewfinderRectPath: CGPath?
+  private var cachedColorArgb: UInt32 = 0
+  private var cachedStateAlpha: CGFloat = -1
+  private var cachedOutlineColor: CGColor?
+  private var cachedBracketsColor: CGColor?
 
   /// Draws the searching brackets while no guide is shown.
   var viewfinder = false { didSet { if viewfinder != oldValue { refresh() } } }
@@ -112,7 +118,7 @@ final class LiveGuideOverlay: UIView {
   var strokeAlpha: CGFloat { stateAlpha }
   var showsViewfinder: Bool { viewfinder && !transition.hasPoints && brackets.path != nil }
   var feedbackPath: CGPath? {
-    outline.path ?? (viewfinderRect.isEmpty ? nil : CGPath(rect: viewfinderRect, transform: nil))
+    outline.path ?? viewfinderRectPath
   }
 
   init(clock: @escaping () -> Int64 = { Int64(DispatchTime.now().uptimeNanoseconds) }) {
@@ -138,7 +144,9 @@ final class LiveGuideOverlay: UIView {
     super.layoutSubviews()
     outline.frame = bounds
     brackets.frame = bounds
-    brackets.path = viewfinderPath()
+    let rect = viewfinderRect
+    viewfinderRectPath = rect.isEmpty ? nil : CGPath(rect: rect, transform: nil)
+    brackets.path = viewfinderPath(for: rect)
     // A drawn guide belongs to the old size; the next result redraws it.
     if bounds.size != laidOutSize {
       laidOutSize = bounds.size
@@ -220,28 +228,47 @@ final class LiveGuideOverlay: UIView {
 
   fileprivate func tick() {
     transition.advance(nowNs: clock())
-    refresh()
+    if transition.hasPoints {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      outline.path = outlinePath()
+      CATransaction.commit()
+    }
     if !transition.isAnimating { stopAnimating() }
   }
 
+  private func outlinePath() -> CGPath {
+    let points = transition.points
+    let path = CGMutablePath()
+    path.move(to: CGPoint(x: points[0], y: points[1]))
+    for index in 1...3 { path.addLine(to: CGPoint(x: points[index * 2], y: points[index * 2 + 1])) }
+    path.closeSubpath()
+    return path
+  }
+
+  private func updateCachedColors() {
+    guard cachedOutlineColor == nil || cachedColorArgb != color || cachedStateAlpha != stateAlpha else { return }
+    let base = UIColor(argb: color)
+    let baseAlpha = base.alpha
+    cachedColorArgb = color
+    cachedStateAlpha = stateAlpha
+    cachedOutlineColor = base.withAlphaComponent(baseAlpha * stateAlpha).cgColor
+    cachedBracketsColor = base.withAlphaComponent(baseAlpha * Self.viewfinderAlpha).cgColor
+  }
+
   private func refresh() {
+    updateCachedColors()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    let base = UIColor(argb: color)
     if transition.hasPoints {
-      let points = transition.points
-      let path = CGMutablePath()
-      path.move(to: CGPoint(x: points[0], y: points[1]))
-      for index in 1...3 { path.addLine(to: CGPoint(x: points[index * 2], y: points[index * 2 + 1])) }
-      path.closeSubpath()
-      outline.path = path
-      outline.strokeColor = base.withAlphaComponent(base.alpha * stateAlpha).cgColor
+      outline.path = outlinePath()
+      outline.strokeColor = cachedOutlineColor
       outline.isHidden = false
     } else {
       outline.path = nil
       outline.isHidden = true
     }
-    brackets.strokeColor = base.withAlphaComponent(base.alpha * Self.viewfinderAlpha).cgColor
+    brackets.strokeColor = cachedBracketsColor
     brackets.isHidden = !(viewfinder && !transition.hasPoints)
     CATransaction.commit()
   }
@@ -257,8 +284,7 @@ final class LiveGuideOverlay: UIView {
                   width: pageWidth, height: pageHeight)
   }
 
-  private func viewfinderPath() -> CGPath? {
-    let rect = viewfinderRect
+  private func viewfinderPath(for rect: CGRect) -> CGPath? {
     guard !rect.isEmpty else { return nil }
     let arm = rect.width * Self.viewfinderArm
     let path = CGMutablePath()

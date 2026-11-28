@@ -76,7 +76,7 @@ final class HybridDocumentCropEditorView: HybridDocumentCropEditorViewSpec, @unc
         boundState = state; boundId = pageId
         reportedPreset = nil
         chosen = true
-        if let saved = state?.snapshot().pages[pageId]?.corners { draft(SessionCorners.coordinates(saved)) }
+        if let saved = state?.pageCorners(pageId) { draft(saved) }
         discard()
         binding = state.map { owner in
           SessionPageBinding(state: owner, id: pageId, original: true, changed: { [weak self] next in
@@ -176,8 +176,7 @@ final class HybridDocumentCropEditorView: HybridDocumentCropEditorViewSpec, @unc
   /// The analysis candidate, as the editor draws it: its bounding rectangle for a rectangle crop.
   @MainActor
   private func automaticCrop(_ state: ScanSessionState, _ id: String) -> CornerCoordinates? {
-    guard let candidate = state.snapshot().pages[id]?.analysis?.candidate?.corners else { return nil }
-    let corners = SessionCorners.coordinates(candidate)
+    guard let corners = state.automaticCorners(id) else { return nil }
     return editor.rectangle ? CropCornerEditing.boundingRectangle(corners) : corners
   }
 

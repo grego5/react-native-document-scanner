@@ -27,6 +27,7 @@ final class ScanSessionEvents {
   private var scheduled = false
   private var order: [String] = []
   private var pages: [String: PageMetadata] = [:]
+  private var nitroPages: [String: ScanPageMetadata] = [:]
   private var version = 0.0
   private var closed = false
   private var cached: ScanSessionSnapshot?
@@ -43,7 +44,7 @@ final class ScanSessionEvents {
   var latest: ScanSessionSnapshot {
     if let cached { return cached }
     let snapshot = ScanSessionSnapshot(sourceVersion: version, closed: closed, pageIds: order,
-      pages: Dictionary(uniqueKeysWithValues: pages.map { ($0.key, $0.value.nitro) }))
+                                       pages: nitroPages)
     cached = snapshot
     return snapshot
   }
@@ -51,8 +52,10 @@ final class ScanSessionEvents {
   func updatePage(_ page: PageMetadata) {
     if pages[page.id] == page { return }
     if pages[page.id] == nil { order.append(page.id) }
+    let nitro = page.nitro
     pages[page.id] = page
-    enqueue(updated: [page.id: page.nitro], removed: [])
+    nitroPages[page.id] = nitro
+    enqueue(updated: [page.id: nitro], removed: [])
   }
 
   func setPageOrder(_ ids: [String]) throws {
@@ -64,6 +67,7 @@ final class ScanSessionEvents {
 
   func removePage(_ id: String) {
     guard pages.removeValue(forKey: id) != nil else { return }
+    nitroPages.removeValue(forKey: id)
     order.removeAll { $0 == id }
     enqueue(updated: [:], removed: [id])
   }
@@ -72,6 +76,7 @@ final class ScanSessionEvents {
     if closed { return }
     closed = true
     pages.removeAll()
+    nitroPages.removeAll()
     order.removeAll()
     pending.removeAll()
     enqueue(updated: [:], removed: [])

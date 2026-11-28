@@ -1,3 +1,4 @@
+#import "ScannerLiveTracking.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 
@@ -50,17 +51,18 @@ FOUNDATION_EXPORT NSErrorDomain const ScannerRenderErrorDomain;
 /// Shared crop-editor geometry over normalized upright TL/TR/BR/BL x,y pairs.
 @interface ScannerCropGeometry : NSObject
 - (instancetype)init NS_UNAVAILABLE;
-+ (NSArray<NSNumber *> *)clamp:(NSArray<NSNumber *> *)corners;
++ (ScannerCorners)clamp:(ScannerCorners)corners;
 /// Inside the photo, clockwise and not collapsed: what an edited crop must be.
-+ (BOOL)validCrop:(NSArray<NSNumber *> *)corners;
++ (BOOL)validCrop:(ScannerCorners)corners;
 /// The corners with corner `index` moved to (x, y), or edge `index` (from that corner to
-/// the next) moved by (x, y) and shortened at the photo's bounds; nil when the result
+/// the next) moved by (x, y) and shortened at the photo's bounds; returns NO when the result
 /// is crossed, concave or collapsed.
-+ (nullable NSArray<NSNumber *> *)move:(NSArray<NSNumber *> *)corners
-                                 index:(NSInteger)index
-                                     x:(double)x
-                                     y:(double)y
-                                  edge:(BOOL)edge;
++ (BOOL)move:(ScannerCorners)corners
+       index:(NSInteger)index
+           x:(double)x
+           y:(double)y
+        edge:(BOOL)edge
+         out:(ScannerCorners *)outCorners;
 @end
 
 /// Streams the shared PDF serializer into `output`. Eligible JPEG/four-bit gray

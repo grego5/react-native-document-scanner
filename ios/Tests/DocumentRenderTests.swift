@@ -198,4 +198,20 @@ final class DocumentRenderTests: XCTestCase {
     XCTAssertEqual(code { try PdfService.localURL("relative.pdf") }, .inputInvalid)
     XCTAssertEqual(code { try PdfService.localURL("https://example.com/a.pdf") }, .inputInvalid)
   }
+
+  func testFilterPreviewProducesStandaloneDrawableImageAcrossAllFilters() throws {
+    let sourceImage = try photo()
+    for filter in 0...3 {
+      let preview = try ScannerDocumentRenderer.filterPreview(sourceImage, longSide: 160, filter: filter)
+      XCTAssertGreaterThan(preview.width, 0)
+      XCTAssertGreaterThan(preview.height, 0)
+      XCTAssertLessThanOrEqual(max(preview.width, preview.height), 160)
+      let context = try XCTUnwrap(CGContext(
+        data: nil, width: preview.width, height: preview.height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+      context.draw(preview, in: CGRect(x: 0, y: 0, width: preview.width, height: preview.height))
+      XCTAssertNotNil(context.makeImage())
+    }
+  }
 }

@@ -71,16 +71,25 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
     for cell in cells where state !== session || !next.contains(cell.boundId ?? "") { release(cell) }
     session = state
     pageIds = next
-    collectionView.reloadData()
-    collectionView.layoutIfNeeded()
-    if let selected, let retained = next.firstIndex(of: selected) {
-      settle(retained)
+    let retained = selected.flatMap { next.firstIndex(of: $0) }
+    if let retained {
+      current = retained
     } else {
       // The host chooses the next selection; meanwhile the pager stays where it is.
       requested = -1
       current = min(current, max(next.count - 1, 0))
     }
-    scroll(to: current)
+    collectionView.reloadData()
+    if pageIds.indices.contains(current), layout.pageSize == bounds.size, layout.pageSize.width > 0 {
+      let slot = layout.mirrored ? pageIds.count - 1 - current : current
+      collectionView.setContentOffset(CGPoint(x: CGFloat(slot) * layout.pageSize.width - collectionView.contentInset.left, y: 0), animated: false)
+    }
+    collectionView.layoutIfNeeded()
+    if retained != nil {
+      settle(current)
+    } else {
+      updateScrolling()
+    }
   }
 
   func setDirection(_ next: ImagePagerDirection) {

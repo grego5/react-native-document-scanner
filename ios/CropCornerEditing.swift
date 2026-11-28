@@ -5,18 +5,23 @@ import Foundation
 enum CropCornerEditing {
   static let fullFrame = SessionCorners.fullFrame
 
-  private static func numbers(_ corners: CornerCoordinates) -> [NSNumber] { corners.map { NSNumber(value: $0) } }
-
-  /// Inside the photo, clockwise and not collapsed: what the editor's draft must be.
-  static func isValid(_ corners: CornerCoordinates) -> Bool { ScannerCropGeometry.validCrop(numbers(corners)) }
+  /// Inside the photo, clockwise and not collapsed: what an edited crop must be.
+  static func isValid(_ corners: CornerCoordinates) -> Bool {
+    guard let value = ScannerCorners(corners) else { return false }
+    return ScannerCropGeometry.validCrop(value)
+  }
 
   static func clampToFrame(_ corners: CornerCoordinates) -> CornerCoordinates {
-    ScannerCropGeometry.clamp(numbers(corners)).map(\.doubleValue)
+    guard let value = ScannerCorners(corners) else { return corners }
+    return ScannerCropGeometry.clamp(value).array
   }
 
   /// Corner `index` moved to (x, y), clamped to the photo; nil when the result is invalid.
   static func moveCorner(_ corners: CornerCoordinates, _ index: Int, x: Double, y: Double) -> CornerCoordinates? {
-    ScannerCropGeometry.move(numbers(corners), index: index, x: x, y: y, edge: false)?.map(\.doubleValue)
+    guard let value = ScannerCorners(corners) else { return nil }
+    var out = ScannerCorners()
+    guard ScannerCropGeometry.move(value, index: index, x: x, y: y, edge: false, out: &out) else { return nil }
+    return out.array
   }
 
   /// The narrowest a rectangle crop gets along either axis, of the photo's side.
@@ -49,6 +54,9 @@ enum CropCornerEditing {
 
   /// Edge `index` moved by (dx, dy), shortened at the photo's bounds; nil when the result is invalid.
   static func moveEdge(_ corners: CornerCoordinates, _ index: Int, dx: Double, dy: Double) -> CornerCoordinates? {
-    ScannerCropGeometry.move(numbers(corners), index: index, x: dx, y: dy, edge: true)?.map(\.doubleValue)
+    guard let value = ScannerCorners(corners) else { return nil }
+    var out = ScannerCorners()
+    guard ScannerCropGeometry.move(value, index: index, x: dx, y: dy, edge: true, out: &out) else { return nil }
+    return out.array
   }
 }

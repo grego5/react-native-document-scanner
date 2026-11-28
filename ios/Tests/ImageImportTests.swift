@@ -95,6 +95,29 @@ final class ImageImportTests: XCTestCase {
     }
   }
 
+  func testAdmitFlattensTransparentPngAndKeepsOpaqueJpeg() throws {
+    let state = try state()
+    defer { _ = state.close() }
+    let png = try file(width: 600, height: 400, type: .png)
+    let pngId = try imported(state, png, settings: try options(paper: a4)).get()
+    let pngLease = try state.imageSource(pngId, original: true)
+    defer { pngLease.close() }
+    let pngPixels = try store.acquire(pngLease.url)
+    let topLeftPixel = pngPixels.withUnsafeBytes { raw -> [UInt8] in
+      let offset = 200 * pngPixels.rowStride + 50 * 4
+      return [raw[offset], raw[offset + 1], raw[offset + 2]]
+    }
+    XCTAssertEqual(topLeftPixel, [255, 255, 255])
+
+    let jpg = try file(width: 640, height: 480, type: .jpeg)
+    let jpgId = try imported(state, jpg, settings: try options(paper: a4)).get()
+    let jpgLease = try state.imageSource(jpgId, original: true)
+    defer { jpgLease.close() }
+    let jpgPixels = try store.acquire(jpgLease.url)
+    XCTAssertEqual(jpgPixels.width, 640)
+    XCTAssertEqual(jpgPixels.height, 480)
+  }
+
   private let models = ModelStatusStub()
 
   private func state(_ inference: CornerInference = CornerInference(makeRuntime: { _ in ImportCandidateRuntime() }))

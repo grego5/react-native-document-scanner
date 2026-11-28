@@ -75,7 +75,7 @@ final class SessionResources: @unchecked Sendable {
 
     func discard() {
       resource.owner.locked { resource.owned = false }
-      resource.owner.cleanupReady()
+      resource.owner.cleanupIfReady(resource)
     }
 
     func close() {
@@ -87,7 +87,7 @@ final class SessionResources: @unchecked Sendable {
         resource.pins -= 1
         return true
       }
-      if ending { owner.cleanupReady() }
+      if ending { owner.cleanupIfReady(resource) }
     }
   }
 
@@ -173,13 +173,22 @@ final class SessionResources: @unchecked Sendable {
   func remove(_ resource: Resource) -> NativeCompletion {
     precondition(resource.owner === self, "Resource belongs to another session.")
     locked { resource.owned = false }
-    cleanupReady()
+    cleanupIfReady(resource)
     return resource.deleted
   }
 
   fileprivate func unpin(_ resource: Resource) {
     locked { resource.pins -= 1 }
-    cleanupReady()
+    cleanupIfReady(resource)
+  }
+
+  fileprivate func cleanupIfReady(_ resource: Resource) {
+    let shouldClean: Bool = locked {
+      guard !resource.owned, resource.pins == 0, !resource.cleanupScheduled else { return false }
+      resource.cleanupScheduled = true
+      return true
+    }
+    if shouldClean { scheduleRemoval(resource) }
   }
 
   /// Idempotent and nonblocking. The directory stays registered through running work,
@@ -209,26 +218,7 @@ final class SessionResources: @unchecked Sendable {
       if directoryReady { directoryCleanupScheduled = true }
       return (ready, directoryReady)
     }
-    for resource in ready {
-      if resource.kind == .original {
-        registry.cleanup.async { [self] in
-          registry.store.retire(resource.url) { [self] error in
-            if error == nil { registry.releaseSource(resource.url) }
-            registry.cleanup.async { [self] in finishRemoval(resource, error) }
-          }
-        }
-      } else {
-        registry.cleanup.async { [self] in
-          var failure: Error?
-          for url in [resource.temporary, resource.url].compactMap({ $0 }) {
-            do { try FileManager.default.removeItem(at: url) }
-            catch let error as CocoaError where error.code == .fileNoSuchFile {}
-            catch { failure = failure ?? error }
-          }
-          finishRemoval(resource, failure)
-        }
-      }
-    }
+    for resource in ready { scheduleRemoval(resource) }
     if directoryReady {
       registry.cleanup.async { [self] in
         do {
@@ -238,6 +228,27 @@ final class SessionResources: @unchecked Sendable {
           registry.report(error)
           completion.complete(ScannerCodeError(code: .cacheDeleteFailed))
         }
+      }
+    }
+  }
+
+  private func scheduleRemoval(_ resource: Resource) {
+    if resource.kind == .original {
+      registry.cleanup.async { [self] in
+        registry.store.retire(resource.url) { [self] error in
+          if error == nil { registry.releaseSource(resource.url) }
+          registry.cleanup.async { [self] in finishRemoval(resource, error) }
+        }
+      }
+    } else {
+      registry.cleanup.async { [self] in
+        var failure: Error?
+        for url in [resource.temporary, resource.url].compactMap({ $0 }) {
+          do { try FileManager.default.removeItem(at: url) }
+          catch let error as CocoaError where error.code == .fileNoSuchFile {}
+          catch { failure = failure ?? error }
+        }
+        finishRemoval(resource, failure)
       }
     }
   }

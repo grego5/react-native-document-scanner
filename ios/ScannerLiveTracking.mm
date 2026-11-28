@@ -8,16 +8,16 @@
 namespace {
 using namespace document_scanner;
 
-std::optional<Corners> corners(NSArray<NSNumber *> *_Nullable values) {
-  if (values.count != 8)
+std::optional<Corners> fromScannerCorners(const ScannerCorners *_Nullable values) {
+  if (!values)
     return std::nullopt;
-  auto at = [&](NSUInteger i) { return values[i].doubleValue; };
   using P = document_scanner::Point;
-  return Corners{P{at(0), at(1)}, P{at(2), at(3)}, P{at(4), at(5)}, P{at(6), at(7)}};
+  return Corners{P{values->x0, values->y0}, P{values->x1, values->y1}, P{values->x2, values->y2},
+                 P{values->x3, values->y3}};
 }
 
-NSArray<NSNumber *> *numbers(const Corners &q) {
-  return @[ @(q[0].x), @(q[0].y), @(q[1].x), @(q[1].y), @(q[2].x), @(q[2].y), @(q[3].x), @(q[3].y) ];
+ScannerCorners toScannerCorners(const Corners &q) {
+  return {q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y};
 }
 
 void failure(NSError **error, const std::exception &cause) {
@@ -33,7 +33,9 @@ void failure(NSError **error, const std::exception &cause) {
   if ((self = [super init])) {
     _status = NSInteger(output.status);
     _decision = NSInteger(output.decision);
-    _accepted = output.accepted ? numbers(*output.accepted) : nil;
+    _hasAccepted = output.accepted.has_value();
+    if (output.accepted)
+      _acceptedCorners = toScannerCorners(*output.accepted);
     _acceptanceId = output.acceptanceId;
     _deadlineNs = output.deadlineNs;
     _chainLength = output.chainLength;
@@ -54,27 +56,27 @@ void failure(NSError **error, const std::exception &cause) {
 - (void)reset {
   _stabilizer.reset();
 }
-- (ScannerGuideOutput *)updateCorners:(NSArray<NSNumber *> *)values
-                             width:(NSInteger)width
-                            height:(NSInteger)height
-                          sensorNs:(int64_t)sensorNs
-                         arrivalNs:(int64_t)arrivalNs {
-  const auto output = _stabilizer.update({corners(values), int(width), int(height), sensorNs, arrivalNs});
+- (ScannerGuideOutput *)updateCorners:(nullable const ScannerCorners *)values
+                                width:(NSInteger)width
+                               height:(NSInteger)height
+                             sensorNs:(int64_t)sensorNs
+                            arrivalNs:(int64_t)arrivalNs {
+  const auto output = _stabilizer.update({fromScannerCorners(values), int(width), int(height), sensorNs, arrivalNs});
   return [[ScannerGuideOutput alloc] initWithOutput:output];
 }
-- (ScannerGuideOutput *)retainCorners:(NSArray<NSNumber *> *)values
-                             width:(NSInteger)width
-                            height:(NSInteger)height
-                          sensorNs:(int64_t)sensorNs
-                         arrivalNs:(int64_t)arrivalNs {
-  const auto output = _stabilizer.retain({corners(values), int(width), int(height), sensorNs, arrivalNs});
+- (ScannerGuideOutput *)retainCorners:(nullable const ScannerCorners *)values
+                                width:(NSInteger)width
+                               height:(NSInteger)height
+                             sensorNs:(int64_t)sensorNs
+                            arrivalNs:(int64_t)arrivalNs {
+  const auto output = _stabilizer.retain({fromScannerCorners(values), int(width), int(height), sensorNs, arrivalNs});
   return output ? [[ScannerGuideOutput alloc] initWithOutput:*output] : nil;
 }
-+ (BOOL)scoreRejected:(NSNumber *)score minimum:(double)minimum {
-  return guide::scoreRejected(score ? std::optional<double>(score.doubleValue) : std::nullopt, minimum);
++ (BOOL)scoreRejected:(double)score hasScore:(BOOL)hasScore minimum:(double)minimum {
+  return guide::scoreRejected(hasScore ? std::optional<double>(score) : std::nullopt, minimum);
 }
-+ (BOOL)keepScorePause:(BOOL)current speed:(NSNumber *)speed sourceWidth:(NSInteger)sourceWidth {
-  return guide::keepScorePause(current, speed ? std::optional<double>(speed.doubleValue) : std::nullopt, int(sourceWidth));
++ (BOOL)keepScorePause:(BOOL)current speed:(double)speed hasSpeed:(BOOL)hasSpeed sourceWidth:(NSInteger)sourceWidth {
+  return guide::keepScorePause(current, hasSpeed ? std::optional<double>(speed) : std::nullopt, int(sourceWidth));
 }
 @end
 
@@ -82,7 +84,8 @@ void failure(NSError **error, const std::exception &cause) {
 - (instancetype)initWithEstimate:(const motion::Estimate &)estimate {
   if ((self = [super init])) {
     _status = NSInteger(estimate.status);
-    _speed = estimate.speed ? @(*estimate.speed) : nil;
+    _hasSpeed = estimate.speed.has_value();
+    _speedValue = estimate.speed.value_or(0.0);
     _sourceWidth = estimate.sourceWidth;
     _validTracks = estimate.validTracks;
     _lostRegions = estimate.lostRegions;
@@ -107,7 +110,7 @@ void failure(NSError **error, const std::exception &cause) {
                                orientation:(uint8_t)orientation
                                       crop:(CGRect)crop
                                   sensorNs:(int64_t)sensorNs
-                                    region:(NSArray<NSNumber *> *)region
+                                    region:(nullable const ScannerCorners *)region
                               fitTransform:(BOOL)fitTransform
                                      error:(NSError **)error {
   try {
@@ -136,7 +139,7 @@ void failure(NSError **error, const std::exception &cause) {
          4,
          {uint32_t(crop.origin.x), uint32_t(crop.origin.y), uint32_t(crop.size.width), uint32_t(crop.size.height)},
          static_cast<Orientation>(orientation)});
-    const auto estimate = _estimator->update(lease, sensorNs, corners(region), fitTransform);
+    const auto estimate = _estimator->update(lease, sensorNs, fromScannerCorners(region), fitTransform);
     _history.add(estimate);
     return [[ScannerFlowEstimate alloc] initWithEstimate:estimate];
   } catch (const std::exception &cause) {
@@ -145,12 +148,17 @@ void failure(NSError **error, const std::exception &cause) {
     return nil;
   }
 }
-- (NSArray<NSNumber *> *)warpCorners:(NSArray<NSNumber *> *)values fromNs:(int64_t)fromNs toNs:(int64_t)toNs {
-  const auto q = corners(values);
-  if (!q)
-    return nil;
-  const auto warped = _history.warp(*q, fromNs, toNs);
-  return warped ? numbers(*warped) : nil;
+- (BOOL)warpCorners:(ScannerCorners)values
+             fromNs:(int64_t)fromNs
+               toNs:(int64_t)toNs
+                out:(ScannerCorners *)outCorners {
+  using P = document_scanner::Point;
+  const Corners q{P{values.x0, values.y0}, P{values.x1, values.y1}, P{values.x2, values.y2}, P{values.x3, values.y3}};
+  const auto warped = _history.warp(q, fromNs, toNs);
+  if (!warped)
+    return NO;
+  *outCorners = toScannerCorners(*warped);
+  return YES;
 }
 - (void)reset {
   _estimator->reset();

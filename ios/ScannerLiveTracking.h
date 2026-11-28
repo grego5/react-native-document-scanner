@@ -4,14 +4,18 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Corners cross this boundary as eight numbers: normalized upright TL, TR, BR, BL x/y pairs.
+/// Corners cross this boundary as eight normalized upright TL, TR, BR, BL x/y pairs.
+typedef struct {
+  double x0, y0, x1, y1, x2, y2, x3, y3;
+} ScannerCorners;
 
 /// One shared-guide decision. Status: 0 searching, 1 tracking, 2 held. Decision
 /// follows the portable `guide::Decision` order.
 @interface ScannerGuideOutput : NSObject
 @property(nonatomic, readonly) NSInteger status;
 @property(nonatomic, readonly) NSInteger decision;
-@property(nonatomic, readonly, nullable) NSArray<NSNumber *> *accepted;
+@property(nonatomic, readonly) BOOL hasAccepted;
+@property(nonatomic, readonly) ScannerCorners acceptedCorners;
 @property(nonatomic, readonly) int64_t acceptanceId;
 @property(nonatomic, readonly) int64_t deadlineNs;
 @property(nonatomic, readonly) NSInteger chainLength;
@@ -24,30 +28,34 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithMinArea:(double)minArea holdNs:(int64_t)holdNs;
 - (instancetype)init NS_UNAVAILABLE;
 - (void)reset;
-- (ScannerGuideOutput *)updateCorners:(nullable NSArray<NSNumber *> *)corners
-                             width:(NSInteger)width
-                            height:(NSInteger)height
-                          sensorNs:(int64_t)sensorNs
-                         arrivalNs:(int64_t)arrivalNs NS_SWIFT_NAME(update(_:width:height:sensorNs:arrivalNs:));
+- (ScannerGuideOutput *)updateCorners:(nullable const ScannerCorners *)corners
+                                width:(NSInteger)width
+                               height:(NSInteger)height
+                             sensorNs:(int64_t)sensorNs
+                            arrivalNs:(int64_t)arrivalNs NS_SWIFT_NAME(update(_:width:height:sensorNs:arrivalNs:));
 /// A flow-carried outline keeps the accepted guide; nil when it cannot.
-- (nullable ScannerGuideOutput *)retainCorners:(nullable NSArray<NSNumber *> *)corners
-                                      width:(NSInteger)width
-                                     height:(NSInteger)height
-                                   sensorNs:(int64_t)sensorNs
-                                  arrivalNs:(int64_t)arrivalNs NS_SWIFT_NAME(retainTracked(_:width:height:sensorNs:arrivalNs:));
-/// `score` is nil when the runtime reports none.
-+ (BOOL)scoreRejected:(nullable NSNumber *)score minimum:(double)minimum NS_SWIFT_NAME(scoreRejected(_:minimum:));
-/// `speed` is the measured flow speed in pixels per second, nil when not measured.
+- (nullable ScannerGuideOutput *)retainCorners:(nullable const ScannerCorners *)corners
+                                         width:(NSInteger)width
+                                        height:(NSInteger)height
+                                      sensorNs:(int64_t)sensorNs
+                                     arrivalNs:(int64_t)arrivalNs NS_SWIFT_NAME(retainTracked(_:width:height:sensorNs:arrivalNs:));
+/// `hasScore` is NO when the runtime reports none.
++ (BOOL)scoreRejected:(double)score
+             hasScore:(BOOL)hasScore
+              minimum:(double)minimum NS_SWIFT_NAME(scoreRejected(_:hasScore:minimum:));
+/// `speed` is the measured flow speed in pixels per second; `hasSpeed` is NO when not measured.
 + (BOOL)keepScorePause:(BOOL)current
-                 speed:(nullable NSNumber *)speed
-           sourceWidth:(NSInteger)sourceWidth NS_SWIFT_NAME(keepScorePause(_:speed:sourceWidth:));
+                 speed:(double)speed
+              hasSpeed:(BOOL)hasSpeed
+           sourceWidth:(NSInteger)sourceWidth NS_SWIFT_NAME(keepScorePause(_:speed:hasSpeed:sourceWidth:));
 @end
 
 /// One flow measurement. Status follows the portable `motion::Status` order:
 /// 0 measured, 1 noReference, 2 tooFewFeatures, 3 trackingFailed, 4 poorCoverage.
 @interface ScannerFlowEstimate : NSObject
 @property(nonatomic, readonly) NSInteger status;
-@property(nonatomic, readonly, nullable) NSNumber *speed;
+@property(nonatomic, readonly) BOOL hasSpeed;
+@property(nonatomic, readonly) double speedValue;
 @property(nonatomic, readonly) NSInteger sourceWidth;
 @property(nonatomic, readonly) NSInteger validTracks;
 @property(nonatomic, readonly) NSInteger lostRegions;
@@ -66,14 +74,15 @@ NS_ASSUME_NONNULL_BEGIN
                                         orientation:(uint8_t)orientation
                                                crop:(CGRect)crop
                                            sensorNs:(int64_t)sensorNs
-                                             region:(nullable NSArray<NSNumber *> *)region
+                                             region:(nullable const ScannerCorners *)region
                                        fitTransform:(BOOL)fitTransform
                                               error:(NSError **)error
     NS_SWIFT_NAME(update(_:orientation:crop:sensorNs:region:fitTransform:));
-/// Carries a set of corners across recorded intervals; nil when any interval is missing.
-- (nullable NSArray<NSNumber *> *)warpCorners:(NSArray<NSNumber *> *)corners
-                                    fromNs:(int64_t)fromNs
-                                      toNs:(int64_t)toNs NS_SWIFT_NAME(warp(_:fromNs:toNs:));
+/// Carries a set of corners across recorded intervals; returns NO when any interval is missing.
+- (BOOL)warpCorners:(ScannerCorners)corners
+             fromNs:(int64_t)fromNs
+               toNs:(int64_t)toNs
+                out:(ScannerCorners *)outCorners NS_SWIFT_NAME(warp(_:fromNs:toNs:out:));
 - (void)reset;
 @end
 

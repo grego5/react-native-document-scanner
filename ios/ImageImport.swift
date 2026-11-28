@@ -49,7 +49,10 @@ enum ImageImport {
     let store = resources.registry.store
     resources.workOwner.queue.submit(resources.workOwner, kind: .capture, pageId: id,
       operation: { () throws -> URL in
-        try store.publish(image: upright(url, settings: settings))
+        let (decoded, target) = try decode(url, settings: settings)
+        let needsResize = decoded.width != target.width || decoded.height != target.height
+        return try store.publish(image: decoded, targetSize: needsResize ? target : nil,
+                                 interpolation: needsResize ? .high : .none)
       },
       onSuccess: { source in
         // admitImport retires the source itself when admission fails.
@@ -62,8 +65,8 @@ enum ImageImport {
       onDiscard: { store.retire($0) { _ in } })
   }
 
-  /// The image upright at its import size, opaque on white paper. ImageIO samples while decoding and applies EXIF.
-  static func upright(_ url: URL, settings: RenderSettings) throws -> CGImage {
+  /// Decodes upright pixels via ImageIO thumbnailing alongside the exact import target dimensions.
+  static func decode(_ url: URL, settings: RenderSettings) throws -> (image: CGImage, target: (width: Int, height: Int)) {
     guard url.isFileURL else { throw ScannerCodeError.inputInvalid }
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -80,15 +83,33 @@ enum ImageImport {
       kCGImageSourceShouldCacheImmediately: true,
       kCGImageSourceThumbnailMaxPixelSize: max(target.width, target.height),
     ]
-    guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, decodeOptions as CFDictionary),
-          let context = CGContext(data: nil, width: target.width, height: target.height, bitsPerComponent: 8,
+    guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, decodeOptions as CFDictionary) else {
+      throw ScannerCodeError(code: .imageLoadFailed)
+    }
+    return (decoded, target)
+  }
+
+  /// The image upright at its import size, opaque on white paper. ImageIO samples while decoding and applies EXIF.
+  static func upright(_ url: URL, settings: RenderSettings) throws -> CGImage {
+    let (decoded, target) = try decode(url, settings: settings)
+    let opaque: Bool
+    switch decoded.alphaInfo {
+    case .none, .noneSkipFirst, .noneSkipLast: opaque = true
+    default: opaque = false
+    }
+    if opaque && decoded.width == target.width && decoded.height == target.height {
+      return decoded
+    }
+    guard let context = CGContext(data: nil, width: target.width, height: target.height, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
       throw ScannerCodeError(code: .imageLoadFailed)
     }
     let rect = CGRect(x: 0, y: 0, width: target.width, height: target.height)
-    context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-    context.fill(rect)
+    if !opaque {
+      context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+      context.fill(rect)
+    }
     context.interpolationQuality = .high
     context.draw(decoded, in: rect)
     guard let image = context.makeImage() else { throw ScannerCodeError(code: .imageLoadFailed) }

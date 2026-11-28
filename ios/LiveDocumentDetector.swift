@@ -348,9 +348,9 @@ final class LiveDocumentDetector: @unchecked Sendable {
       estimate = nil
     }
     let blur: Double?
-    if let estimate, estimate.status == FlowStatus.measured.rawValue, let speed = estimate.speed?.doubleValue,
+    if let estimate, estimate.status == FlowStatus.measured.rawValue, estimate.hasSpeed,
        estimate.sourceWidth > 0, let exposure = metadata?.exposureNs {
-      blur = speed * Double(exposure) * 1e-9 / Double(estimate.sourceWidth)
+      blur = estimate.speedValue * Double(exposure) * 1e-9 / Double(estimate.sourceWidth)
     } else {
       blur = nil
     }
@@ -389,8 +389,8 @@ final class LiveDocumentDetector: @unchecked Sendable {
     }
     let flow = estimate.flatMap { estimate in
       FlowStatus(rawValue: estimate.status).map {
-        FlowEvidence(status: $0, speedPxPerSecond: estimate.speed?.doubleValue, sourceWidth: estimate.sourceWidth,
-                     lostRegions: estimate.lostRegions, fromNs: estimate.fromNs)
+        FlowEvidence(status: $0, speedPxPerSecond: estimate.hasSpeed ? estimate.speedValue : nil,
+                     sourceWidth: estimate.sourceWidth, lostRegions: estimate.lostRegions, fromNs: estimate.fromNs)
       }
     }
     let exposure = metadata?.exposureNs
@@ -436,15 +436,18 @@ final class LiveDocumentDetector: @unchecked Sendable {
       cadenceFraming = framing
     }
     let measured = estimate?.status == FlowStatus.measured.rawValue
+    let measuredSpeed = measured && estimate?.hasSpeed == true
     if let paused = scorePausedGeneration,
-       !ScannerLiveGuide.keepScorePause(state.isCurrent(paused), speed: measured ? estimate?.speed : nil,
+       !ScannerLiveGuide.keepScorePause(state.isCurrent(paused),
+                                        speed: measuredSpeed ? estimate!.speedValue : 0,
+                                        hasSpeed: measuredSpeed,
                                         sourceWidth: estimate?.sourceWidth ?? 0) {
       scorePausedGeneration = nil
     }
     let scorePaused = scorePausedGeneration != nil
     let lost = estimate?.lostRegions ?? 0
     let searching = adaptive && (!tracking || !policy.hasReference)
-    let carried = framing == flowRegionFraming ? flowRegion.flatMap { warp($0, to: sensorNs) } : nil
+    let carried = framing == flowRegionFraming && trackedRegionSensorNs == sensorNs ? flowRegion : nil
     // Flow carried the page outline to this frame. Lost regions only degrade it; the policy bounds how long.
     let reliable = carried != nil && measured && estimate?.hasTransform == true
     let upright = framing.framed
@@ -453,9 +456,8 @@ final class LiveDocumentDetector: @unchecked Sendable {
                     width: upright.width, height: upright.height)
       : tracking ? LiveDetectionState.trackingGapNs : 0
     let speedLimit = searching ? Self.maxInferenceSpeedFraction / 2 : Self.maxInferenceSpeedFraction
-    let moving = measured && ((!adaptive && lost > 0) || (estimate?.speed?.doubleValue).map {
-      $0 / Double(framing.buffer.width) > speedLimit
-    } == true)
+    let moving = measured && ((!adaptive && lost > 0) || (measuredSpeed &&
+      estimate!.speedValue / Double(framing.buffer.width) > speedLimit))
     let heldUntil = tracking ? lastGuide.flatMap {
       $0.framing == framing && state.isCurrent($0.generation) ? $0.deadlineNs : nil
     } : nil
@@ -468,8 +470,12 @@ final class LiveDocumentDetector: @unchecked Sendable {
     guard let token else {
       // Pacing and movement skip inference; flow's own consensus fit decides whether tracking holds.
       guard reliable, lost == 0, state.isCurrent(lastToken) else { return false }
-      if let held = guide.retainTracked(Self.numbers(carried), width: upright.width, height: upright.height, sensorNs: sensorNs,
-                                     arrivalNs: startedAt), let accepted = held.accepted?.map(\.doubleValue) {
+      let held = ScannerCorners.withOptionalPointer(ScannerCorners(carried)) { ptr in
+        guide.retainTracked(ptr, width: upright.width, height: upright.height, sensorNs: sensorNs,
+                            arrivalNs: startedAt)
+      }
+      if let held, held.hasAccepted {
+        let accepted = held.acceptedCorners.array
         acceptedId = held.acceptanceId
         acceptedFraming = framing
         flowRegion = accepted
@@ -514,7 +520,7 @@ final class LiveDocumentDetector: @unchecked Sendable {
     }
     modelGeneration = analysis.generation
     let prediction = analysis.prediction
-    let rejected = ScannerLiveGuide.scoreRejected(NSNumber(value: prediction.score), minimum: settings.minCornerScore)
+    let rejected = ScannerLiveGuide.scoreRejected(prediction.score, hasScore: true, minimum: settings.minCornerScore)
     let candidate = rejected ? nil : prediction.corners
     if rejected {
       clearTrackedOutline()
@@ -526,15 +532,18 @@ final class LiveDocumentDetector: @unchecked Sendable {
       lastToken = token
       lastFraming = framing
     }
-    let flowHeld = !rejected && reliable && lost == 0
-      ? guide.retainTracked(Self.numbers(carried), width: upright.width, height: upright.height, sensorNs: sensorNs,
-                         arrivalNs: startedAt)
+    let flowHeld: ScannerGuideOutput? = !rejected && reliable && lost == 0
+      ? ScannerCorners.withOptionalPointer(ScannerCorners(carried)) { ptr in
+          guide.retainTracked(ptr, width: upright.width, height: upright.height, sensorNs: sensorNs,
+                              arrivalNs: startedAt)
+        }
       : nil
-    let validated = guide.update(Self.numbers(candidate), width: upright.width,
-                                     height: upright.height, sensorNs: sensorNs, arrivalNs: startedAt)
+    let validated = ScannerCorners.withOptionalPointer(ScannerCorners(candidate)) { ptr in
+      guide.update(ptr, width: upright.width, height: upright.height, sensorNs: sensorNs, arrivalNs: startedAt)
+    }
     let flowRetained = flowHeld != nil && validated.status != 1
     let status = flowRetained ? 1 : validated.status
-    let accepted = validated.accepted?.map(\.doubleValue)
+    let accepted = validated.hasAccepted ? validated.acceptedCorners.array : nil
     tracking = status != 0
     if !flowRetained {
       if status == 1 {
@@ -568,8 +577,10 @@ final class LiveDocumentDetector: @unchecked Sendable {
   }
 
   private func warp(_ corners: LiveCorners, to sensorNs: Int64) -> LiveCorners? {
-    flow?.warp(Self.numbers(corners)!, fromNs: trackedRegionSensorNs, toNs: sensorNs)?
-      .map(\.doubleValue)
+    guard let tracker = flow, let input = ScannerCorners(corners) else { return nil }
+    var output = ScannerCorners()
+    guard tracker.warp(input, fromNs: trackedRegionSensorNs, toNs: sensorNs, out: &output) else { return nil }
+    return output.array
   }
 
   private func updateFlow(_ buffer: CVPixelBuffer, framing: CameraFraming, sensorNs: Int64) -> ScannerFlowEstimate? {
@@ -584,9 +595,10 @@ final class LiveDocumentDetector: @unchecked Sendable {
     }
     let region = framing == flowRegionFraming ? flowRegion : nil
     do {
-      let estimate = try tracker.update(buffer, orientation: framing.orientation, crop: framing.crop,
-                                        sensorNs: sensorNs, region: Self.numbers(region),
-                                        fitTransform: true)
+      let estimate = try ScannerCorners.withOptionalPointer(ScannerCorners(region)) { ptr in
+        try tracker.update(buffer, orientation: framing.orientation, crop: framing.crop,
+                           sensorNs: sensorNs, region: ptr, fitTransform: true)
+      }
       if let region, let advanced = warp(region, to: sensorNs) {
         flowRegion = advanced
         trackedRegionSensorNs = sensorNs
@@ -619,8 +631,6 @@ final class LiveDocumentDetector: @unchecked Sendable {
     flowFailed = false
     flowRegion = nil
   }
-
-  private static func numbers(_ corners: LiveCorners?) -> [NSNumber]? { corners?.map { NSNumber(value: $0) } }
 
   private static func copy(_ buffer: CVPixelBuffer, framing: CameraFraming, sensorNs: Int64) -> LiveFrame? {
     guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,

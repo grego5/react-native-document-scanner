@@ -56,30 +56,61 @@ struct FrameRecord: Equatable, Sendable {
 final class FrameHistory: @unchecked Sendable {
   private let lock = NSLock()
   private let capacity: Int
-  private var entries: [FrameRecord] = []
+  private var storage: [FrameRecord?]
+  private var head = 0
+  private var count = 0
   private var nextSequence = 1
 
-  init(capacity: Int = 32) { self.capacity = capacity }
+  init(capacity: Int = 32) {
+    let cap = max(1, capacity)
+    self.capacity = cap
+    self.storage = Array(repeating: nil, count: cap)
+  }
 
   /// The sequence the next appended frame will get; a reader starting now passes it to `since`.
   func cursor() -> Int { lock.lock(); defer { lock.unlock() }; return nextSequence }
 
   func append(_ make: (_ sequence: Int) -> FrameRecord) {
     lock.lock(); defer { lock.unlock() }
-    entries.append(make(nextSequence))
+    let record = make(nextSequence)
     nextSequence += 1
-    if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
+    if count < capacity {
+      storage[(head + count) % capacity] = record
+      count += 1
+    } else {
+      storage[head] = record
+      head = (head + 1) % capacity
+    }
   }
 
   /// Frames from `sequence` on, oldest first, and whether earlier ones from `sequence` were dropped.
   func since(_ sequence: Int) -> (frames: [FrameRecord], missed: Bool) {
     lock.lock(); defer { lock.unlock() }
-    let newer = entries.filter { $0.sequence >= sequence }
-    return (newer, (newer.first?.sequence ?? nextSequence) > sequence)
+    if sequence >= nextSequence { return ([], false) }
+    if count == 0 { return ([], true) }
+    let oldestSequence = storage[head]!.sequence
+    let missed = oldestSequence > sequence
+    let skip = max(0, sequence - oldestSequence)
+    if skip >= count { return ([], missed) }
+    var result: [FrameRecord] = []
+    result.reserveCapacity(count - skip)
+    for offset in skip..<count {
+      result.append(storage[(head + offset) % capacity]!)
+    }
+    return (result, missed)
   }
 
   /// Drops every frame; sequences keep rising, so an old cursor never matches a new run's frames.
-  func clear() { lock.lock(); entries.removeAll(); lock.unlock() }
+  func clear() {
+    lock.lock(); defer { lock.unlock() }
+    if count > 0 {
+      for offset in 0..<count {
+        storage[(head + offset) % capacity] = nil
+      }
+      head = 0
+      count = 0
+    }
+  }
 }
 
 // MARK: - Stability

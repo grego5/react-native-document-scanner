@@ -801,6 +801,49 @@ final class ScanSessionTests: XCTestCase {
     queued.close()
     XCTAssertNil(closed(state))
   }
+
+  func testScanSessionEventsIncrementalNitroPagesMatchesLifecycleTransitions() throws {
+    let lock = NSRecursiveLock()
+    let events = ScanSessionEvents(lock: lock, dispatcher: { $0() })
+    let settings = try RenderSettings.resolve(nil)
+    let pageA = PageMetadata(id: "a", revision: 1, readyRevision: 1, analyzing: false, rendering: false,
+                             analysis: nil, corners: SessionCorners.fullFrame, settings: settings,
+                             analysisFailure: nil, renderFailure: nil)
+    let pageB = PageMetadata(id: "b", revision: 1, readyRevision: 0, analyzing: true, rendering: false,
+                             analysis: nil, corners: SessionCorners.fullFrame, settings: settings,
+                             analysisFailure: nil, renderFailure: nil)
+
+    lock.lock()
+    events.updatePage(pageA)
+    events.updatePage(pageB)
+    let afterAdd = events.latest
+    XCTAssertEqual(afterAdd.pageIds, ["a", "b"])
+    XCTAssertEqual(Set(afterAdd.pages.keys), ["a", "b"])
+    XCTAssertEqual(afterAdd.pages["a"]?.ready, true)
+    XCTAssertEqual(afterAdd.pages["b"]?.analyzing, true)
+
+    let updatedB = PageMetadata(id: "b", revision: 2, readyRevision: 2, analyzing: false, rendering: false,
+                                analysis: nil, corners: candidateCorners, settings: settings,
+                                analysisFailure: nil, renderFailure: nil)
+    events.updatePage(updatedB)
+    try events.setPageOrder(["b", "a"])
+    let afterReorder = events.latest
+    XCTAssertEqual(afterReorder.pageIds, ["b", "a"])
+    XCTAssertEqual(afterReorder.pages["b"]?.revision, 2)
+    XCTAssertEqual(afterReorder.pages["b"]?.corners.topLeft.x ?? -1, candidateCorners[0], accuracy: 1e-6)
+
+    events.removePage("a")
+    let afterRemove = events.latest
+    XCTAssertEqual(afterRemove.pageIds, ["b"])
+    XCTAssertEqual(Array(afterRemove.pages.keys), ["b"])
+
+    events.close()
+    let afterClose = events.latest
+    XCTAssertTrue(afterClose.closed)
+    XCTAssertTrue(afterClose.pageIds.isEmpty)
+    XCTAssertTrue(afterClose.pages.isEmpty)
+    lock.unlock()
+  }
 }
 
 private extension DocumentFilter {

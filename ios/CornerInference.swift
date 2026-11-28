@@ -35,6 +35,26 @@ extension CornerRuntime {
   }
 }
 
+extension ScannerCorners {
+  init?(_ array: [Double]?) {
+    guard let array, array.count == 8 else { return nil }
+    self.init(x0: array[0], y0: array[1], x1: array[2], y1: array[3],
+              x2: array[4], y2: array[5], x3: array[6], y3: array[7])
+  }
+
+  var array: [Double] {
+    [x0, y0, x1, y1, x2, y2, x3, y3]
+  }
+
+  static func withOptionalPointer<R>(_ corners: ScannerCorners?,
+                                     _ body: (UnsafePointer<ScannerCorners>?) throws -> R) rethrows -> R {
+    if var value = corners {
+      return try withUnsafePointer(to: &value) { try body($0) }
+    }
+    return try body(nil)
+  }
+}
+
 private final class NativeCornerRuntime: CornerRuntime {
   private let runtime: ScannerCornerRuntime
   var inputWidth: Int { Int(runtime.inputWidth) }
@@ -42,15 +62,24 @@ private final class NativeCornerRuntime: CornerRuntime {
   init(data: Data) throws { runtime = try ScannerCornerRuntime(model: data) }
   func analyzeLive(_ buffer: CVPixelBuffer, orientation: UInt8, crop: CGRect) throws -> CornerPrediction {
     let value = try runtime.analyze(buffer, orientation: orientation, crop: crop)
-    return CornerPrediction(corners: value.corners?.map(\.doubleValue), score: value.score,
+    return CornerPrediction(corners: value.hasCorners ? value.cornersValue.array : nil, score: value.score,
                             preprocessingMs: value.preprocessingMs, inferenceMs: value.inferenceMs)
   }
   func analyze(_ source: SourcePixelLease, seed: [Double]?) throws -> CornerPrediction {
-    try source.withUnsafeBytes { bytes in
-      let value = try runtime.analyzeOwner(source, bytes: bytes.baseAddress!, byteCount: UInt(bytes.count),
-        width: UInt32(source.width), height: UInt32(source.height), rowStride: UInt(source.rowStride),
-        seed: seed?.map { NSNumber(value: $0) })
-      return CornerPrediction(corners: value.corners?.map(\.doubleValue), score: value.score,
+    let seedCorners: ScannerCorners?
+    if let seed {
+      guard let converted = ScannerCorners(seed) else { throw CornerInferenceError.inferenceFailed }
+      seedCorners = converted
+    } else {
+      seedCorners = nil
+    }
+    return try source.withUnsafeBytes { bytes in
+      let value = try ScannerCorners.withOptionalPointer(seedCorners) { seedPointer in
+        try runtime.analyzeOwner(source, bytes: bytes.baseAddress!, byteCount: UInt(bytes.count),
+          width: UInt32(source.width), height: UInt32(source.height), rowStride: UInt(source.rowStride),
+          seed: seedPointer)
+      }
+      return CornerPrediction(corners: value.hasCorners ? value.cornersValue.array : nil, score: value.score,
                               preprocessingMs: value.preprocessingMs, inferenceMs: value.inferenceMs)
     }
   }

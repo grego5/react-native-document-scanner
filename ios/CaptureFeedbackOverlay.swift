@@ -11,6 +11,8 @@ final class CaptureFeedbackOverlay: UIView {
   private var start: CFTimeInterval = 0
   private var releasedSweep = 0.0
   private var heldPath: CGPath?
+  private var cachedBaseArgb: UInt32 = 0
+  private var cachedBaseColor: CGColor?
 
   init(guide: LiveGuideOverlay) {
     self.guide = guide
@@ -74,16 +76,29 @@ final class CaptureFeedbackOverlay: UIView {
     case .failed: frame = CaptureFeedbackTimeline.failed(elapsed)
     }
     if frame.finished { return clear() }
-    let base = UIColor(argb: stage == .failed ? 0xFFFF453A : color).cgColor
+    let argb: UInt32 = stage == .failed ? 0xFFFF453A : color
+    let base: CGColor
+    if let cached = cachedBaseColor, cachedBaseArgb == argb {
+      base = cached
+    } else {
+      base = UIColor(argb: argb).cgColor
+      cachedBaseArgb = argb
+      cachedBaseColor = base
+    }
     let path = heldPath ?? guide.feedbackPath
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    shape.path = path
+    if shape.path !== path { shape.path = path }
     shape.strokeColor = base.copy(alpha: base.alpha * CGFloat(frame.outline))
     shape.fillColor = base.copy(alpha: base.alpha * CGFloat(frame.fill))
-    progress.path = path
-    progress.strokeColor = base.copy(alpha: base.alpha * CGFloat(frame.line))
-    progress.strokeEnd = CGFloat(frame.sweep)
+    if progress.path !== path { progress.path = path }
+    if frame.line == 0 && frame.sweep == 0 {
+      if progress.strokeColor != nil { progress.strokeColor = nil }
+      if progress.strokeEnd != 0 { progress.strokeEnd = 0 }
+    } else {
+      progress.strokeColor = base.copy(alpha: base.alpha * CGFloat(frame.line))
+      progress.strokeEnd = CGFloat(frame.sweep)
+    }
     CATransaction.commit()
   }
 }

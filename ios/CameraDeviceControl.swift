@@ -189,10 +189,10 @@ enum CameraDeviceAdapter {
 
   private static func exposure(_ sampleBuffer: CMSampleBuffer, hostNs: Int64, device: AVCaptureDevice?) -> CameraFrameMetadata {
     if let exif = CMGetAttachment(sampleBuffer, key: kCGImagePropertyExifDictionary, attachmentModeOut: nil)
-         as? [String: Any],
-       let seconds = (exif[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue,
+         as? NSDictionary,
+       let seconds = (exif[kCGImagePropertyExifExposureTime] as? NSNumber)?.doubleValue,
        seconds.isFinite, seconds > 0 {
-      let iso = (exif[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
+      let iso = ((exif[kCGImagePropertyExifISOSpeedRatings] as? NSArray)?.firstObject as? NSNumber)?.doubleValue
       return CameraFrameMetadata(hostNs: hostNs, exposureNs: Int64((seconds * 1e9).rounded()), iso: iso,
                                  estimated: false)
     }

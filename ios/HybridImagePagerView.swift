@@ -11,6 +11,7 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
   private var previousInput: [String]?
   private var unsubscribe: (() -> Void)?
   private var displayedPageIds: [String] = []
+  private var displayedPageIndex: [String: Int] = [:]
 
   private lazy var pager: ImagePagerView = MainActor.assumeIsolated {
     ImagePagerView(
@@ -40,11 +41,11 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
       if state !== boundState { bind(state) }
       guard let state else { return reject(ScannerCodeError.inputInvalid) }
       do {
-        if let input = pageIds, input != previousInput, !state.snapshot().closed {
+        if let input = pageIds, input != previousInput, !state.isClosed {
           try state.setPageOrder(input)
         }
         previousInput = pageIds
-        if selectedPageId != previousSelection, !selectedPageId.isEmpty, !state.snapshot().closed,
+        if selectedPageId != previousSelection, !selectedPageId.isEmpty, !state.isClosed,
            !state.hasPage(selectedPageId) {
           throw ScannerCodeError.inputInvalid
         }
@@ -65,9 +66,8 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
     // A closed session refuses observation; it shows no pages.
     unsubscribe = (try? state?.observe { [weak self] change in
       guard let self else { return }
-      let shown = displayedPageIds
       if change.closed || change.pageIds != nil || !change.removedPageIds.isEmpty ||
-         change.updatedPages.keys.contains(where: { !shown.contains($0) }) {
+         change.updatedPages.keys.contains(where: { self.displayedPageIndex[$0] == nil }) {
         MainActor.assumeIsolated { self.refreshPages() }
       }
     })?.unsubscribe
@@ -79,12 +79,14 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
     let snapshot = state.snapshot()
     if snapshot.closed { return show([], nil) }
     show(snapshot.pageIds, state)
-    if let selected = displayedPageIds.firstIndex(of: selectedPageId) { pager.show(selected) }
+    if let selected = displayedPageIndex[selectedPageId] { pager.show(selected) }
   }
 
   @MainActor
   private func show(_ ids: [String], _ state: ScanSessionState?) {
     displayedPageIds = ids
+    displayedPageIndex.removeAll(keepingCapacity: true)
+    for (index, id) in ids.enumerated() { displayedPageIndex[id] = index }
     pager.setPages(ids, state: state)
   }
 

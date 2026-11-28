@@ -312,6 +312,7 @@ final class CropEditorView: UIView {
       else { next = CropCornerEditing.moveEdge(base, current.index, dx: dx, dy: dy) }
       // An invalid move keeps the last valid corners.
       if let next { corners = next }
+      if current.corner { startGlide() }
       update()
     }
   }
@@ -411,6 +412,10 @@ final class CropEditorView: UIView {
     return true
   }
 
+  private static let gripPath = CGPath(
+    roundedRect: CGRect(x: -gripLength / 2, y: -gripThickness / 2, width: gripLength, height: gripThickness),
+    cornerWidth: gripThickness / 2, cornerHeight: gripThickness / 2, transform: nil)
+
   private func update() {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -428,22 +433,22 @@ final class CropEditorView: UIView {
     let circles = CGMutablePath()
     let gripShapes = CGMutablePath()
     let radius = Self.cornerRadius
-    let grip = CGRect(x: -Self.gripLength / 2, y: -Self.gripThickness / 2, width: Self.gripLength, height: Self.gripThickness)
     for index in 0..<4 {
       let point = corner(index)
       circles.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
-      let next = corner((index + 1) % 4)
-      let middle = edgeMiddle(index)
-      let turn = CGAffineTransform(translationX: middle.x, y: middle.y)
-        .rotated(by: atan2(next.y - point.y, next.x - point.x))
-      if !rectangle { gripShapes.addPath(CGPath(roundedRect: grip, cornerWidth: Self.gripThickness / 2,
-                                cornerHeight: Self.gripThickness / 2, transform: nil), transform: turn) }
+      if !rectangle {
+        let next = corner((index + 1) % 4)
+        let middle = CGPoint(x: (point.x + next.x) / 2, y: (point.y + next.y) / 2)
+        let turn = CGAffineTransform(translationX: middle.x, y: middle.y)
+          .rotated(by: atan2(next.y - point.y, next.x - point.x))
+        gripShapes.addPath(Self.gripPath, transform: turn)
+      }
     }
     handles.path = circles
     grips.path = gripShapes
     for shape in [outline, grips, handles] { shape.isHidden = false }
     if let drag, drag.corner {
-      placeMagnifier(drag.index, now: CACurrentMediaTime())
+      placeMagnifier(drag.index, path: path, now: CACurrentMediaTime())
       magnifier.isHidden = false
     } else {
       magnifier.isHidden = true
@@ -458,15 +463,20 @@ final class CropEditorView: UIView {
     return path
   }
 
-  private func placeMagnifier(_ index: Int, now: TimeInterval) {
+  private func magnifierTarget() -> CGPoint {
     let radius = Self.magnifierSize / 2
     let low = radius + Self.magnifierMargin
     let offset = Self.fingerClearance + radius
     // Above the finger; without room there, level with it on the side away from the nearer left or right edge.
     let above = finger.y - offset >= low
     let side: CGFloat = finger.x < bounds.midX ? 1 : -1
-    let target = CGPoint(x: min(max(above ? finger.x : finger.x + side * offset, low), bounds.width - low),
-                         y: min(max(above ? finger.y - offset : finger.y, low), bounds.height - low))
+    return CGPoint(x: min(max(above ? finger.x : finger.x + side * offset, low), bounds.width - low),
+                   y: min(max(above ? finger.y - offset : finger.y, low), bounds.height - low))
+  }
+
+  private func placeMagnifier(_ index: Int, path: CGPath, now: TimeInterval) {
+    let radius = Self.magnifierSize / 2
+    let target = magnifierTarget()
     var center = target
     if let shown = magnifierCenter {
       let step = 1 - exp(-min(max(now - lastFrame, 0), 0.1) / Self.glide)
@@ -481,7 +491,31 @@ final class CropEditorView: UIView {
     magnifiedImage.frame = CGRect(x: (content.minX - point.x) * scale + radius, y: (content.minY - point.y) * scale + radius,
                                   width: content.width * scale, height: content.height * scale)
     var transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: radius - point.x * scale, ty: radius - point.y * scale)
-    magnifiedOutline.path = cornersPath().copy(using: &transform)
+    magnifiedOutline.path = path.copy(using: &transform)
+  }
+
+  private func updateMagnifierGlide(now: TimeInterval) {
+    guard let drag, drag.corner, !magnifier.isHidden else {
+      stopGlide()
+      return
+    }
+    let target = magnifierTarget()
+    let center: CGPoint
+    if let shown = magnifierCenter {
+      let step = 1 - exp(-min(max(now - lastFrame, 0), 0.1) / Self.glide)
+      center = CGPoint(x: shown.x + (target.x - shown.x) * step, y: shown.y + (target.y - shown.y) * step)
+    } else {
+      center = target
+    }
+    lastFrame = now
+    if distance(center, target) < 0.25 {
+      magnifierCenter = target
+      magnifier.center = target
+      stopGlide()
+    } else {
+      magnifierCenter = center
+      magnifier.center = center
+    }
   }
 
   // The display link only eases the magnifier; it retains this view until stopped.
@@ -497,7 +531,7 @@ final class CropEditorView: UIView {
     link = nil
   }
 
-  @objc private func frameTick() { update() }
+  @objc private func frameTick() { updateMagnifierGlide(now: CACurrentMediaTime()) }
 }
 
 private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }

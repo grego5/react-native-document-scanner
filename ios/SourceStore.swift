@@ -91,19 +91,24 @@ final class SourceStore: @unchecked Sendable {
   /// provisional JPEG atomically. The first acquire reuses those original pixels.
   /// This synchronous API belongs on the native image/capture worker, never main.
   func publish(image: CGImage, orientation: Int = 1, crop: CGRect? = nil,
+               targetSize: (width: Int, height: Int)? = nil, interpolation: CGInterpolationQuality = .none,
                metadata: [CFString: Any] = [:], quality: Double = 0.95) throws -> URL {
     try queue.sync {
       try requireOpen()
       try SourceImageLoader.validateSize(image.width, image.height)
       guard (1...8).contains(orientation), image.bitsPerPixel <= 64 else { throw SourceStoreError.invalidInput }
       evictOnQueue()
-      let rgbaBytes = image.width * image.height * 4
+      let outWidth = targetSize?.width ?? image.width
+      let outHeight = targetSize?.height ?? image.height
+      let sourceRgbaBytes = image.width * image.height * 4
+      let outRgbaBytes = outWidth * outHeight * 4
       // Reserve codec/image staging conservatively (up to 64-bit decoded input,
       // plus an encoding image) before admission; no other operation runs here.
-      let staging = try budget.reserve(rgbaBytes * 3)
+      let staging = try budget.reserve(max(sourceRgbaBytes, outRgbaBytes) * 3)
       return try withExtendedLifetime(staging) {
         let pixels = try SourcePixels(image: image, orientation: orientation, crop: crop,
-                                      ticket: budget.reserve(rgbaBytes))
+                                      targetSize: targetSize, interpolation: interpolation,
+                                      ticket: budget.reserve(outRgbaBytes))
         do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
         catch { throw SourceStoreError.writeFailed }
         // Refuse a directory replaced by a symlink after this store was created.

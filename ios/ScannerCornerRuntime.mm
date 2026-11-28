@@ -1,6 +1,7 @@
 #import "ScannerCornerRuntime.h"
 #import "ScannerSourcePixels.h"
 #import <TensorFlowLiteC/c_api.h>
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <document_scanner/Geometry.hpp>
@@ -20,7 +21,8 @@ struct Runtime final {
   Model model{nullptr, TfLiteModelDelete};
   Interpreter interpreter{nullptr, TfLiteInterpreterDelete};
   std::unique_ptr<TensorPreprocessor> preprocessor;
-  std::vector<float> input;
+  size_t inputByteCount = 0;
+  size_t inputFloatCount = 0;
   uint32_t width = 0, height = 0;
   explicit Runtime(NSData *data) : bytes([data copy]) {
     model.reset(TfLiteModelCreate(bytes.bytes, bytes.length));
@@ -56,21 +58,32 @@ struct Runtime final {
     height = size.height;
     if (TfLiteInterpreterAllocateTensors(interpreter.get()) != kTfLiteOk)
       throw std::runtime_error("Cannot allocate corner tensors.");
-    if (TfLiteTensorByteSize(TfLiteInterpreterGetInputTensor(
-            interpreter.get(), 0)) != cornerInputBytes(size) ||
-        TfLiteTensorByteSize(TfLiteInterpreterGetOutputTensor(
-            interpreter.get(), 0)) != 9 * sizeof(float))
+    inputByteCount = cornerInputBytes(size);
+    inputFloatCount = inputByteCount / sizeof(float);
+    auto *allocatedIn = TfLiteInterpreterGetInputTensor(interpreter.get(), 0);
+    const auto *allocatedOut =
+        TfLiteInterpreterGetOutputTensor(interpreter.get(), 0);
+    if (!allocatedIn || !allocatedOut ||
+        TfLiteTensorByteSize(allocatedIn) != inputByteCount ||
+        TfLiteTensorByteSize(allocatedOut) != 9 * sizeof(float) ||
+        TfLiteTensorData(allocatedIn) == nullptr)
       throw std::invalid_argument("Unexpected corner tensor storage.");
     preprocessor = std::make_unique<TensorPreprocessor>(size);
-    input.resize(cornerInputBytes(size) / sizeof(float), 0.f);
+    auto warmup = inputSpan();
+    std::fill(warmup.begin(), warmup.end(), 0.f);
     invoke(); // Blank-input warmup must succeed before the selection can be
               // installed.
   }
-  std::array<float, 9> invoke() {
+  std::span<float> inputSpan() {
     auto *tensor = TfLiteInterpreterGetInputTensor(interpreter.get(), 0);
-    if (TfLiteTensorCopyFromBuffer(tensor, input.data(),
-                                   input.size() * sizeof(float)) != kTfLiteOk ||
-        TfLiteInterpreterInvoke(interpreter.get()) != kTfLiteOk)
+    auto *data =
+        tensor ? static_cast<float *>(TfLiteTensorData(tensor)) : nullptr;
+    if (!data || TfLiteTensorByteSize(tensor) != inputByteCount)
+      throw std::runtime_error("Corner input tensor unavailable.");
+    return {data, inputFloatCount};
+  }
+  std::array<float, 9> invoke() {
+    if (TfLiteInterpreterInvoke(interpreter.get()) != kTfLiteOk)
       throw std::runtime_error("Corner inference failed.");
     std::array<float, 9> result;
     if (TfLiteTensorCopyToBuffer(
@@ -110,13 +123,9 @@ double elapsed(Clock::time_point start) {
       const auto corners =
           transform ? transform->toSource(decoded->corners) : decoded->corners;
       if (document_scanner::validPredictionCorners(corners)) {
-        NSMutableArray<NSNumber *> *points =
-            [NSMutableArray arrayWithCapacity:8];
-        for (auto point : corners) {
-          [points addObject:@(point.x)];
-          [points addObject:@(point.y)];
-        }
-        _corners = [points copy];
+        _hasCorners = YES;
+        _cornersValue = {corners[0].x, corners[0].y, corners[1].x, corners[1].y,
+                         corners[2].x, corners[2].y, corners[3].x, corners[3].y};
       }
     }
   }
@@ -150,20 +159,18 @@ double elapsed(Clock::time_point start) {
                                 width:(uint32_t)width
                                height:(uint32_t)height
                             rowStride:(NSUInteger)rowStride
-                                 seed:(NSArray<NSNumber *> *)seed
+                                 seed:(nullable const ScannerCorners *)seed
                                 error:(NSError **)error {
   try {
     const auto started = Clock::now();
     auto source = ScannerBorrowSourcePixels(owner, bytes, byteCount, width,
                                             height, rowStride);
     if (seed) {
-      if (seed.count != 8)
-        throw std::invalid_argument("Expected eight seed coordinates.");
       const document_scanner::Corners corners{
-          {{seed[0].doubleValue, seed[1].doubleValue},
-           {seed[2].doubleValue, seed[3].doubleValue},
-           {seed[4].doubleValue, seed[5].doubleValue},
-           {seed[6].doubleValue, seed[7].doubleValue}}};
+          {{seed->x0, seed->y0},
+           {seed->x1, seed->y1},
+           {seed->x2, seed->y2},
+           {seed->x3, seed->y3}}};
       if (auto crop = document_scanner::geometry::photoInferenceCrop(
               corners, {width, height})) {
         // Crop fields are immutable values; reconstruct the view rather than
@@ -174,7 +181,7 @@ double elapsed(Clock::time_point start) {
             source.view().bytes(),
             {layout.format, layout.size, layout.rowStride, layout.pixelStride,
              *crop, layout.orientation});
-        _runtime->preprocessor->prepare(cropped, _runtime->input);
+        _runtime->preprocessor->prepare(cropped, _runtime->inputSpan());
         const double preparation = elapsed(started);
         const auto inference = Clock::now();
         const auto values = _runtime->invoke();
@@ -187,7 +194,7 @@ double elapsed(Clock::time_point start) {
                                                  inference:elapsed(inference)];
       }
     }
-    _runtime->preprocessor->prepare(source, _runtime->input);
+    _runtime->preprocessor->prepare(source, _runtime->inputSpan());
     const double preparation = elapsed(started);
     const auto inference = Clock::now();
     const auto values = _runtime->invoke();
@@ -218,35 +225,37 @@ double elapsed(Clock::time_point start) {
         CGRectGetMaxY(crop) > height)
       throw std::invalid_argument(
           "Expected an integral in-frame packed RGBA/BGRA crop.");
-    if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) !=
-        kCVReturnSuccess)
-      throw std::runtime_error("Cannot lock live source pixels.");
-    CVPixelBufferRetain(buffer);
-    // This lease never escapes the synchronous worker operation. Its last
-    // release unlocks on the same worker before the caller may reuse the
-    // capture buffer.
-    std::shared_ptr<const void> owner(buffer, [](const void *value) {
-      auto buffer =
-          const_cast<CVPixelBufferRef>(static_cast<const __CVBuffer *>(value));
-      CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
-      CVPixelBufferRelease(buffer);
-    });
-    const auto start = Clock::now();
-    const document_scanner::PixelLease source(
-        std::move(owner),
-        {static_cast<const std::byte *>(CVPixelBufferGetBaseAddress(buffer)),
-         CVPixelBufferGetDataSize(buffer)},
-        {format == kCVPixelFormatType_32BGRA
-             ? document_scanner::PixelFormat::bgra8
-             : document_scanner::PixelFormat::rgba8,
-         {uint32_t(width), uint32_t(height)},
-         CVPixelBufferGetBytesPerRow(buffer),
-         4,
-         {uint32_t(crop.origin.x), uint32_t(crop.origin.y),
-          uint32_t(crop.size.width), uint32_t(crop.size.height)},
-         static_cast<document_scanner::Orientation>(orientation)});
-    _runtime->preprocessor->prepare(source, _runtime->input);
-    const double preparation = elapsed(start);
+    double preparation = 0;
+    {
+      if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) !=
+          kCVReturnSuccess)
+        throw std::runtime_error("Cannot lock live source pixels.");
+      CVPixelBufferRetain(buffer);
+      // Unlock and release the pixel buffer as soon as preprocessing finishes,
+      // before TFLite inference runs.
+      std::shared_ptr<const void> owner(buffer, [](const void *value) {
+        auto buffer =
+            const_cast<CVPixelBufferRef>(static_cast<const __CVBuffer *>(value));
+        CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+        CVPixelBufferRelease(buffer);
+      });
+      const auto start = Clock::now();
+      const document_scanner::PixelLease source(
+          std::move(owner),
+          {static_cast<const std::byte *>(CVPixelBufferGetBaseAddress(buffer)),
+           CVPixelBufferGetDataSize(buffer)},
+          {format == kCVPixelFormatType_32BGRA
+               ? document_scanner::PixelFormat::bgra8
+               : document_scanner::PixelFormat::rgba8,
+           {uint32_t(width), uint32_t(height)},
+           CVPixelBufferGetBytesPerRow(buffer),
+           4,
+           {uint32_t(crop.origin.x), uint32_t(crop.origin.y),
+            uint32_t(crop.size.width), uint32_t(crop.size.height)},
+           static_cast<document_scanner::Orientation>(orientation)});
+      _runtime->preprocessor->prepare(source, _runtime->inputSpan());
+      preparation = elapsed(start);
+    }
     const auto inference = Clock::now();
     const auto values = _runtime->invoke();
     return [[ScannerCornerResult alloc] initWithValues:values
@@ -261,9 +270,9 @@ double elapsed(Clock::time_point start) {
 - (ScannerCornerResult *)predictTensor:(NSData *)tensor
                                  error:(NSError **)error {
   try {
-    if (tensor.length != _runtime->input.size() * sizeof(float))
+    if (tensor.length != _runtime->inputByteCount)
       throw std::invalid_argument("Unexpected tensor byte count.");
-    std::memcpy(_runtime->input.data(), tensor.bytes, tensor.length);
+    std::memcpy(_runtime->inputSpan().data(), tensor.bytes, tensor.length);
     const auto start = Clock::now();
     const auto values = _runtime->invoke();
     return [[ScannerCornerResult alloc] initWithValues:values

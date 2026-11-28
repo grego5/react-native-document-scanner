@@ -47,6 +47,7 @@ final class CameraPreviewView: UIView {
   func showStats(_ entries: [String]?) {
     statsPanel.isHidden = entries == nil
     guard let entries else { return }
+    let previousCount = statsCells.count
     while statsCells.count < entries.count {
       let cell = UILabel()
       cell.textColor = .white
@@ -58,7 +59,9 @@ final class CameraPreviewView: UIView {
     for (cell, entry) in zip(statsCells, entries) where cell.text != entry {
       cell.text = entry
     }
-    layoutStatsPanel()
+    if statsCells.count != previousCount {
+      layoutStatsPanel()
+    }
   }
 
   private func layoutStatsPanel() {

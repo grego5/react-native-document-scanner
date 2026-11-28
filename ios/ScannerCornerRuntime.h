@@ -1,12 +1,14 @@
+#import "ScannerLiveTracking.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
-/// Immutable normalized upright TL/TR/BR/BL prediction; nil corners means invalid
+/// Immutable normalized upright TL/TR/BR/BL prediction; hasCorners == NO means invalid
 /// geometry.
 @interface ScannerCornerResult : NSObject
-@property(nonatomic, readonly, nullable) NSArray<NSNumber *> *corners;
+@property(nonatomic, readonly) BOOL hasCorners;
+@property(nonatomic, readonly) ScannerCorners cornersValue;
 @property(nonatomic, readonly) double score;
 @property(nonatomic, readonly) double preprocessingMs;
 @property(nonatomic, readonly) double inferenceMs;
@@ -26,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
            width:(uint32_t)width
           height:(uint32_t)height
        rowStride:(NSUInteger)rowStride
-            seed:(nullable NSArray<NSNumber *> *)seed
+            seed:(nullable const ScannerCorners *)seed
            error:(NSError **)error;
 /// Locks on the inference worker and unlocks before returning, including
 /// failure.

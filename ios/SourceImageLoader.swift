@@ -70,7 +70,9 @@ final class SourcePixels: @unchecked Sendable {
   fileprivate let bytes: UnsafeMutableRawPointer
   private let ticket: SourceMemoryTicket
 
-  init(image: CGImage, orientation: Int, crop: CGRect?, maxDimension: Int? = nil, ticket: SourceMemoryTicket) throws {
+  init(image: CGImage, orientation: Int, crop: CGRect?, maxDimension: Int? = nil,
+       targetSize: (width: Int, height: Int)? = nil, interpolation: CGInterpolationQuality = .none,
+       ticket: SourceMemoryTicket) throws {
     try SourceImageLoader.validateSize(image.width, image.height)
     guard (1...8).contains(orientation) else { throw SourceStoreError.invalidInput }
     var transform = CGAffineTransform.identity
@@ -83,12 +85,18 @@ final class SourcePixels: @unchecked Sendable {
     guard !region.isNull, !region.isEmpty, region.origin.x.isFinite, region.origin.y.isFinite,
           region.width.isFinite, region.height.isFinite, region == region.integral,
           full.contains(region) else { throw SourceStoreError.invalidInput }
-    let scale: CGFloat
-    if let maximum = maxDimension {
-      scale = Swift.min(1, CGFloat(maximum) / Swift.max(region.width, region.height))
-    } else { scale = 1 }
-    width = max(1, Int(floor(region.width * scale)))
-    height = max(1, Int(floor(region.height * scale)))
+    if let targetSize {
+      try SourceImageLoader.validateSize(targetSize.width, targetSize.height)
+      width = targetSize.width
+      height = targetSize.height
+    } else {
+      let scale: CGFloat
+      if let maximum = maxDimension {
+        scale = Swift.min(1, CGFloat(maximum) / Swift.max(region.width, region.height))
+      } else { scale = 1 }
+      width = max(1, Int(floor(region.width * scale)))
+      height = max(1, Int(floor(region.height * scale)))
+    }
     guard width * height * 4 <= ticket.bytes else { throw SourceStoreError.memoryLimit }
     self.ticket = ticket
     guard let allocation = calloc(width * height, 4) else { throw SourceStoreError.memoryLimit }
@@ -99,8 +107,13 @@ final class SourcePixels: @unchecked Sendable {
                                     | CGBitmapInfo.byteOrder32Big.rawValue) else {
       throw SourceStoreError.loadFailed
     }
-    context.setFillColor(CGColor(gray: 1, alpha: 1))
-    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    switch image.alphaInfo {
+    case .none, .noneSkipFirst, .noneSkipLast:
+      break
+    default:
+      context.setFillColor(CGColor(gray: 1, alpha: 1))
+      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    }
     context.scaleBy(x: Double(width) / region.width, y: Double(height) / region.height)
     // Shared geometry uses top-left image coordinates. Quartz's drawing space
     // is bottom-left: F(upright) * sharedTransform * F(encoded).
@@ -110,7 +123,7 @@ final class SourcePixels: @unchecked Sendable {
       ty: full.height - transform.d * encodedHeight - transform.ty)
     context.translateBy(x: -region.minX, y: -(full.height - region.maxY))
     context.concatenate(quartz)
-    context.interpolationQuality = .none
+    context.interpolationQuality = interpolation
     context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
   }
 
@@ -145,8 +158,12 @@ final class SourcePixels: @unchecked Sendable {
 enum SourceImageLoader {
   static func inspect(_ url: URL) throws -> SourceImageHeader {
     guard url.isFileURL, let source = CGImageSourceCreateWithURL(url as CFURL,
-      [kCGImageSourceShouldCache: false] as CFDictionary),
-      let type = CGImageSourceGetType(source) as String?,
+      [kCGImageSourceShouldCache: false] as CFDictionary) else { throw SourceStoreError.loadFailed }
+    return try inspect(source: source)
+  }
+
+  static func inspect(source: CGImageSource) throws -> SourceImageHeader {
+    guard let type = CGImageSourceGetType(source) as String?,
       [UTType.jpeg.identifier, UTType.png.identifier, UTType.tiff.identifier].contains(type),
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
       let width = properties[kCGImagePropertyPixelWidth] as? Int,

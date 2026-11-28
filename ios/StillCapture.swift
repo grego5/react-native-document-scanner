@@ -157,7 +157,7 @@ enum StillProcessor {
       if let output = filter.outputImage, !output.extent.isEmpty, !output.extent.isInfinite { image = output }
     }
     let bounds = image.extent.integral
-    guard let rendered = CIContext(options: [.cacheIntermediates: false]).createCGImage(image, from: bounds),
+    guard let rendered = ShutterFrame.context.createCGImage(image, from: bounds),
           let destination = CGImageDestinationCreateWithURL(output.url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
     else { throw ScannerCodeError(code: .captureFailed) }
     CGImageDestinationAddImage(destination, rendered, [kCGImageDestinationLossyCompressionQuality: frameQuality] as CFDictionary)
@@ -189,7 +189,7 @@ struct ShutterFrame: @unchecked Sendable {
     self.orientation = frame.orientation
   }
 
-  private static let context = CIContext(options: [.cacheIntermediates: false])
+  static let context = CIContext(options: [.cacheIntermediates: false])
 }
 
 /// One accepted shot's publication claim and exactly-once settlement. Main invalidates it when
@@ -243,7 +243,10 @@ final class ShutterFrameSlot: @unchecked Sendable {
 
   @discardableResult
   func fill(_ frame: LiveFrame) -> ShutterFrame? {
-    guard let sample = ShutterFrame(frame) else { return nil }
+    lock.lock()
+    let eligible = !taken && self.frame == nil
+    lock.unlock()
+    guard eligible, let sample = ShutterFrame(frame) else { return nil }
     lock.lock(); defer { lock.unlock() }
     guard !taken, self.frame == nil else { return nil }
     self.frame = sample

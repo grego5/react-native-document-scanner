@@ -186,6 +186,39 @@ final class CornerInferenceTests: XCTestCase {
     XCTAssertEqual(probe.counts.1, 1) // No runtime/result retained the caller's capture buffer.
   }
 
+  func testDirectTensorWritesAcrossWarmupLiveAndPredictTensor() throws {
+    let data = try fixtureModel("rectangular")
+    let runtime = try ScannerCornerRuntime(model: data)
+    let inputBytes = Int(runtime.inputWidth * runtime.inputHeight) * 3 * MemoryLayout<Float>.size
+    let blank = Data(count: inputBytes)
+    let first = try runtime.predictTensor(blank)
+    let second = try runtime.predictTensor(blank)
+    XCTAssertEqual(first.hasCorners, second.hasCorners)
+    XCTAssertEqual(first.score, second.score, accuracy: 1e-6)
+    if first.hasCorners {
+      XCTAssertEqual(first.cornersValue.array, second.cornersValue.array)
+    }
+
+    var buffer: CVPixelBuffer?
+    let status = CVPixelBufferCreate(kCFAllocatorDefault, 48, 32, kCVPixelFormatType_32BGRA, nil, &buffer)
+    XCTAssertEqual(status, kCVReturnSuccess)
+    let pixelBuffer = try XCTUnwrap(buffer)
+    XCTAssertEqual(CVPixelBufferLockBaseAddress(pixelBuffer, []), kCVReturnSuccess)
+    if let base = CVPixelBufferGetBaseAddress(pixelBuffer) {
+      memset(base, 255, CVPixelBufferGetBytesPerRow(pixelBuffer) * 32)
+    }
+    CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+    let live = try runtime.analyze(pixelBuffer, orientation: 1, crop: CGRect(x: 0, y: 0, width: 48, height: 32))
+    XCTAssertTrue(live.hasCorners)
+
+    let afterLive = try runtime.predictTensor(blank)
+    XCTAssertEqual(afterLive.hasCorners, first.hasCorners)
+    XCTAssertEqual(afterLive.score, first.score, accuracy: 1e-6)
+    if first.hasCorners {
+      XCTAssertEqual(afterLive.cornersValue.array, first.cornersValue.array)
+    }
+  }
+
   func testPrivateTensorAndImageParity() throws {
     guard let directory = ProcessInfo.processInfo.environment["DOCUMENT_SCANNER_INFERENCE_FIXTURES"] else {
       throw XCTSkip("Private photos/tensors not supplied; set DOCUMENT_SCANNER_INFERENCE_FIXTURES")
@@ -207,7 +240,8 @@ final class CornerInferenceTests: XCTestCase {
         let expected = try XCTUnwrap(row["tensorflow"] as? [Double])
         let tensor = try Data(contentsOf: root.appendingPathComponent(name + ".input.f32"))
         let output = try runtime.predictTensor(tensor)
-        let tensorCorners = try XCTUnwrap(output.corners).map(\.doubleValue)
+        XCTAssertTrue(output.hasCorners, name)
+        let tensorCorners = output.cornersValue.array
         for (actual, wanted) in zip(tensorCorners + [output.score], expected) {
           maximumTensor = max(maximumTensor, abs(actual-wanted))
           XCTAssertEqual(actual, wanted, accuracy: 2e-5, name)

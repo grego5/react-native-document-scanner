@@ -15,10 +15,11 @@ enum DisplayImageDecoder {
   static let fullLongSide = 4096
 
   static func decode(_ url: URL, longSide: Int) throws -> CGImage {
-    guard longSide > 0 else { throw ScannerCodeError(code: .imageLoadFailed) }
-    do { _ = try SourceImageLoader.inspect(url) } catch { throw ScannerCodeError(code: .imageLoadFailed) }
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+    guard longSide > 0, url.isFileURL,
+          let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+    else { throw ScannerCodeError(code: .imageLoadFailed) }
+    do { _ = try SourceImageLoader.inspect(source: source) } catch { throw ScannerCodeError(code: .imageLoadFailed) }
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: longSide,
             kCGImageSourceCreateThumbnailWithTransform: true,

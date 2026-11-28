@@ -403,32 +403,63 @@ final class ScanSessionState: @unchecked Sendable {
 
   // MARK: Page reads
 
+  enum SourceRead {
+    case unchanged
+    case changed(SessionPageSource?)
+  }
+
+  var isClosed: Bool { locked { closed } }
+
+  func pageCorners(_ id: String) -> CornerCoordinates? {
+    locked { closed ? nil : pages[id]?.corners }
+  }
+
+  func automaticCorners(_ id: String) -> CornerCoordinates? {
+    locked { closed ? nil : pages[id]?.analysis?.candidate }
+  }
+
   /// Atomically pins the displayed render (with its thumbnail sidecar), else the
   /// retained frame, else the original. `original` pins the original only.
   func imageSource(_ id: String, original: Bool = false) throws -> SessionPageSource {
-    try resolveSource(id, original: original, thumbnailOnly: false)!
+    guard case .changed(let source) = try resolveSource(id, original: original, thumbnailOnly: false, currentKey: nil),
+          let source else {
+      throw ScannerCodeError.inputInvalid
+    }
+    return source
   }
 
   /// The displayed thumbnail or retained frame; nil while neither exists. Never an original.
   func thumbnailSource(_ id: String) throws -> SessionPageSource? {
-    try resolveSource(id, original: false, thumbnailOnly: true)
+    guard case .changed(let source) = try resolveSource(id, original: false, thumbnailOnly: true, currentKey: nil) else {
+      return nil
+    }
+    return source
   }
 
-  private func resolveSource(_ id: String, original: Bool, thumbnailOnly: Bool) throws -> SessionPageSource? {
+  /// Resolves the page source without leasing when the active resource key matches `currentKey`.
+  func sourceIfChanged(_ id: String, original: Bool, thumbnailOnly: Bool, currentKey: String?) throws -> SourceRead {
+    try resolveSource(id, original: original, thumbnailOnly: thumbnailOnly, currentKey: currentKey)
+  }
+
+  private func resolveSource(_ id: String, original: Bool, thumbnailOnly: Bool,
+                             currentKey: String?) throws -> SourceRead {
     try locked {
       let page = try page(id)
       let artifact = original ? nil : page.displayed
       let source: SessionResources.Resource
       if thumbnailOnly {
-        guard let resource = artifact?.thumbnail ?? page.frame else { return nil }
+        guard let resource = artifact?.thumbnail ?? page.frame else {
+          return currentKey == nil ? .unchanged : .changed(nil)
+        }
         source = resource
       } else {
         source = original ? page.original : artifact?.image ?? page.frame ?? page.original
       }
+      if source.id == currentKey { return .unchanged }
       var leases = [try resources.lease(source)]
       if !thumbnailOnly, let thumbnail = artifact?.thumbnail { leases.append(try resources.lease(thumbnail)) }
-      return SessionPageSource(key: source.id, leases: leases,
-                               cacheKey: thumbnailOnly ? artifact.map { $0.image.url.absoluteString } : nil)
+      return .changed(SessionPageSource(key: source.id, leases: leases,
+                                        cacheKey: thumbnailOnly ? artifact.map { $0.image.url.absoluteString } : nil))
     }
   }
 

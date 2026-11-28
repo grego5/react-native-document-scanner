@@ -102,6 +102,7 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
   private var lifecycleObservers: [NSObjectProtocol] = []
   private var reportedState: CameraState?
   private var reportedCapture: CameraCaptureState?
+  private var latestCaptureState: CameraCaptureState = .unavailable
   private var reportedAutofocus: AutofocusState?
   private var boostActive = false
   private var reportedBoost: Bool?
@@ -505,8 +506,14 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
     case .held: setDocumentState(.held)
     case .unavailable: setDocumentState(.unavailable)
     }
-    MainActor.assumeIsolated { preview.guide.show(result) }
-    report()
+    MainActor.assumeIsolated {
+      preview.guide.show(result)
+      if showStats == true { preview.showStats(statsRows(capture: latestCaptureState)) }
+    }
+    if documentState != reportedDocument, let onDocumentStateChange {
+      reportedDocument = documentState
+      onDocumentStateChange(documentState)
+    }
   }
 
   /// A new source stops the camera until it is prepared; a failure keeps it suspended until the
@@ -621,7 +628,7 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
     guard !dropped else { return .cameraUnavailable }
     if capturing { return .captureBusy }
     guard let borrowed else { return .captureNotReady }
-    if borrowed.snapshot().closed { return .processorDisposed }
+    if borrowed.isClosed { return .processorDisposed }
     guard activeApplied, attached else { return .cameraUnavailable }
     guard permissions.status() == .granted else { return .cameraPermissionDenied }
     if failed { return .cameraUnavailable }
@@ -675,6 +682,7 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
     let admittedLightNs: Int64
     var reason: GateWait?
     var deadline: DispatchWorkItem?
+    var deadlineUntilMs: Int64?
 
     init(ticket: CaptureTicket, session: ScanSessionState, options: DocumentRenderOptions,
          selection: CornerInference.Selection?, settings: StillSettings, autoCrop: Bool, config: GateConfig,
@@ -897,15 +905,19 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
         CameraLog.logger.info("capture waiting for \(String(describing: reason), privacy: .public)")
         onCaptureStage?(.waiting, reason.publicReason)
       }
-      capture.deadline?.cancel()
-      capture.deadline = nil
-      if until != .max {
-        let item = DispatchWorkItem { [weak self, weak capture] in
-          guard let self, let capture, waiting === capture else { return }
-          evaluateCapture()
+      if until != capture.deadlineUntilMs {
+        capture.deadline?.cancel()
+        capture.deadline = nil
+        capture.deadlineUntilMs = until
+        if until != .max {
+          let item = DispatchWorkItem { [weak self, weak capture] in
+            guard let self, let capture, waiting === capture else { return }
+            capture.deadlineUntilMs = nil
+            evaluateCapture()
+          }
+          capture.deadline = item
+          DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(max(0, until - nowMs))), execute: item)
         }
-        capture.deadline = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(max(0, until - nowMs))), execute: item)
       }
     case .reject(let code, let reason):
       CameraLog.logger.info(
@@ -926,6 +938,7 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
     evaluationScheduled = false
     capture.deadline?.cancel()
     capture.deadline = nil
+    capture.deadlineUntilMs = nil
     detector.onFrames = nil
     detector.prioritizeCaptureInference(after: nil)
   }
@@ -1090,13 +1103,14 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
   }
 
   private func report() {
-    MainActor.assumeIsolated { preview.showStats(showStats == true ? statsRows : nil) }
     let state = cameraState
+    let capture = captureState
+    latestCaptureState = capture
+    MainActor.assumeIsolated { preview.showStats(showStats == true ? statsRows(capture: capture) : nil) }
     if state != reportedState, let onCameraStateChange {
       reportedState = state
       onCameraStateChange(state)
     }
-    let capture = captureState
     if capture != reportedCapture, let onCaptureStateChange {
       reportedCapture = capture
       onCaptureStateChange(capture)
@@ -1116,7 +1130,7 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
     }
   }
 
-  private var statsRows: [String] {
+  private func statsRows(capture captureStatus: CameraCaptureState) -> [String] {
     let missing = "-"
     let frame = analysisFraming.map { "\($0.framed.width)x\($0.framed.height)" } ?? missing
     let score = statsScore.map { String(format: "%.4f", $0) } ?? missing
@@ -1141,7 +1155,7 @@ final class HybridDocumentScannerCameraView: HybridDocumentScannerCameraViewSpec
       "Frame: \(frame)",
       "Mode: \(capture)",
       "Torch: \(torchState)",
-      "Capture: \(captureState.stringValue)",
+      "Capture: \(captureStatus.stringValue)",
       "Boost: \(boost)",
     ]
   }
