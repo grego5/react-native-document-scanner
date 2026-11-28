@@ -413,6 +413,78 @@ void failures() {
     check(broken.next == 1 && broken.encodedOwner.expired(), "Writer continued/retained failed page");
   }
 }
+void bufferedProbeAndNumberFormatting() {
+  // Multi-segment JPEG (APP0 + APP1 + DQT + DHT + SOF0) within 4 KB must probe in 1 read.
+  {
+    Bytes b;
+    auto push = [&](unsigned x) { b.push_back(std::byte(x & 255)); };
+    auto word = [&](unsigned x) {
+      push(x >> 8);
+      push(x);
+    };
+    push(0xFF);
+    push(0xD8);
+    for (unsigned marker : {0xE0u, 0xE1u, 0xDBu, 0xC4u}) {
+      push(0xFF);
+      push(marker);
+      word(32);
+      for (int i = 0; i < 30; ++i)
+        push(0);
+    }
+    push(0xFF);
+    push(0xC0);
+    word(17);
+    push(8);
+    word(240);
+    word(320);
+    push(3);
+    for (int i = 0; i < 9; ++i)
+      push(1);
+    push(0xFF);
+    push(0xD9);
+    int reads = 0;
+    p::ByteSource counting{b.size(), [&](uint64_t offset, std::span<std::byte> out) {
+                             ++reads;
+                             std::copy_n(b.begin() + size_t(offset), out.size(), out.begin());
+                           }};
+    const auto info = p::probe(counting);
+    check(info && info->size.width == 320 && info->size.height == 240, "Multi-segment JPEG probe failed");
+    check(reads == 1, "Buffered probe did not coalesce sequential JPEG segment reads");
+  }
+  // Multi-IDAT PNG probe should do O(chunks) buffered reads, not 2+ per chunk.
+  {
+    const auto raw = load("gray-png/multi-idat.png");
+    int reads = 0;
+    p::ByteSource counting{raw.size(), [&](uint64_t offset, std::span<std::byte> out) {
+                             ++reads;
+                             std::copy_n(raw.begin() + size_t(offset), out.size(), out.begin());
+                           }};
+    const auto info = p::probe(counting);
+    check(info && info->ranges.size() > 1, "Multi-IDAT PNG probe failed");
+    check(reads <= int(info->ranges.size()) + 2, "Buffered PNG probe issued excessive reads");
+  }
+  // Verify fractional, whole, zero, halfway-rounding, and negative matrix numbers serialize cleanly.
+  {
+    Adapter a;
+    a.pages.push_back({jpeg(300, 200), {300, 200}, Orientation::rotate180});
+    p::Options o;
+    o.pageWidth = 100.125;
+    o.pageHeight = 200.5;
+    o.fit = p::Fit::contain;
+    const auto text = write(a, o);
+    check(text.find("/MediaBox [0 0 100.125 200.5]") != std::string::npos, "Fractional MediaBox formatting changed");
+    check(text.find("-100.125 0 0 -66.75") != std::string::npos, "Negative fractional matrix formatting changed");
+    Adapter half;
+    half.pages.push_back({jpeg(300, 200), {300, 200}});
+    p::Options oh;
+    oh.pageWidth = 1.23445;
+    oh.pageHeight = 10.0;
+    oh.fit = p::Fit::contain;
+    const auto halfText = write(half, oh);
+    check(halfText.find("/MediaBox [0 0 1.2345 10]") != std::string::npos,
+          "Halfway four-decimal rounding diverged from fixed formatter");
+  }
+}
 } // namespace
 int main() {
   try {
@@ -420,6 +492,7 @@ int main() {
     layout();
     serializationAndReuse();
     failures();
+    bufferedProbeAndNumberFormatting();
     std::cout << "PDF contracts passed\n";
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

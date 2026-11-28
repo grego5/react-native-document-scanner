@@ -59,8 +59,7 @@ void writeNative(alias_ref<jclass>, alias_ref<OutputStream> output, jint width, 
   static const auto read = RowReader::javaClassStatic()->getMethod<void(jint, alias_ref<JArrayByte>)>("read");
   const GrayRowReader rows = [&](uint32_t y) {
     read(reader, jint(y), input);
-    const auto values = input->getRegion(0, width);
-    std::memcpy(owner->data(), &values[0], size_t(width));
+    input->getRegion(0, width, reinterpret_cast<jbyte *>(owner->data()));
     return PixelLease(
         owner, *owner,
         {PixelFormat::gray8, {uint32_t(width), 1}, size_t(width), 1, {0, 0, uint32_t(width), 1}, Orientation::upright});

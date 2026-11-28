@@ -44,10 +44,19 @@ local_ref<JArrayDouble> renderNative(alias_ref<jclass>, jlong sourceAddress, jlo
     const auto info = [&]() -> GeometricRenderInfo {
       if (filter < 0)
         return renderGeometry(source, corners, scale, paperEdge, follow, matAllocator(into), region);
-      const auto result = renderGeometry(source, corners, scale, paperEdge, follow, region);
-      filterDocument(result.pixels.lease(), static_cast<DocumentFilter>(filter), shadows, PixelFormat::bgr8,
-                     matAllocator(into));
-      return {result.validContentPolygon, result.curved};
+      auto warped = std::make_shared<cv::Mat>();
+      auto renderInfo = renderGeometry(source, corners, scale, paperEdge, follow, matAllocator(*warped), region);
+      const Size warpedSize{static_cast<uint32_t>(warped->cols), static_cast<uint32_t>(warped->rows)};
+      PixelLease warpedLease(
+          warped,
+          {reinterpret_cast<const std::byte *>(warped->data),
+           size_t(warped->rows - 1) * warped->step + size_t(warped->cols) * 4},
+          {PixelFormat::rgba8, warpedSize, warped->step, 4, {0, 0, warpedSize.width, warpedSize.height},
+           Orientation::upright});
+      if (shadows)
+        removeDocumentShadows(warpedLease, matAllocator(*warped));
+      filterDocument(warpedLease, static_cast<DocumentFilter>(filter), false, PixelFormat::bgr8, matAllocator(into));
+      return renderInfo;
     }();
     std::vector<double> metadata{double(into.cols), double(into.rows), info.curved ? 1.0 : 0.0};
     for (Point p : info.validContentPolygon) {

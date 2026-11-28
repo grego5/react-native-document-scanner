@@ -27,41 +27,58 @@ void shadows(cv::Mat &rgba) {
   if (std::min(rgba.cols, rgba.rows) < 8)
     return;
   const double scale = std::min(1., 512. / std::max(rgba.cols, rgba.rows));
-  cv::Mat small, paper;
+  cv::Mat small;
   cv::resize(rgba, small, {}, scale, scale, cv::INTER_AREA);
-  std::vector<cv::Mat> channels;
-  cv::split(small, channels);
-  cv::max(channels[0], channels[1], paper);
-  cv::max(paper, channels[2], paper);
+  cv::Mat paper(small.size(), CV_8U);
+  for (int y = 0; y < small.rows; ++y) {
+    const uchar *src = small.ptr<uchar>(y);
+    uchar *dst = paper.ptr<uchar>(y);
+    for (int x = 0; x < small.cols; ++x)
+      dst[x] = std::max({src[4 * x], src[4 * x + 1], src[4 * x + 2]});
+  }
   const int side = odd(std::min(small.cols, small.rows) * .025);
   cv::morphologyEx(paper, paper, cv::MORPH_CLOSE, cv::getStructuringElement(cv::MORPH_RECT, {side, side}));
   paper.convertTo(paper, CV_32F);
   cv::GaussianBlur(paper, paper, {}, 1.5);
   const int left = int(paper.cols * .05), top = int(paper.rows * .05);
-  const cv::Mat inner =
-      paper(cv::Range(top, std::max(top + 1, paper.rows - top)), cv::Range(left, std::max(left + 1, paper.cols - left)))
-          .clone();
-  std::vector<float> values(inner.ptr<float>(), inner.ptr<float>() + inner.total());
-  std::sort(values.begin(), values.end());
-  const double reference = values[roundPositive((values.size() - 1) * .9)];
-  cv::max(paper, reference * .05, paper);
-  cv::Mat gain;
-  cv::divide(reference, paper, gain);
-  cv::min(gain, 2., gain);
-  cv::max(gain, 1., gain);
-  double maximum;
-  cv::minMaxLoc(gain, nullptr, &maximum);
-  if (maximum > 1. + 1. / 255)
+  const int yEnd = std::max(top + 1, paper.rows - top), xEnd = std::max(left + 1, paper.cols - left);
+  std::vector<float> values;
+  values.reserve(size_t(yEnd - top) * size_t(xEnd - left));
+  for (int y = top; y < yEnd; ++y) {
+    const float *row = paper.ptr<float>(y);
+    values.insert(values.end(), row + left, row + xEnd);
+  }
+  const size_t idx = size_t(roundPositive((values.size() - 1) * .9));
+  std::nth_element(values.begin(), values.begin() + idx, values.end());
+  const double reference = values[idx];
+  const float minPaper = float(reference * .05);
+  const float refF = float(reference);
+  cv::Mat gain(paper.size(), CV_32F);
+  float maximum = 0.f;
+  for (int y = 0; y < paper.rows; ++y) {
+    const float *pRow = paper.ptr<float>(y);
+    float *gRow = gain.ptr<float>(y);
+    for (int x = 0; x < paper.cols; ++x) {
+      const float denom = std::max(pRow[x], minPaper);
+      const float g = denom != 0.f ? std::clamp(refF / denom, 1.f, 2.f) : 1.f;
+      gRow[x] = g;
+      if (g > maximum)
+        maximum = g;
+    }
+  }
+  if (double(maximum) > 1. + 1. / 255)
     internal::gain(rgba, gain);
 }
 struct Paper {
   cv::Mat level;
   std::array<double, 3> gains;
 };
-Paper evenLighting(const cv::Mat &bgr) {
-  const double scale = std::min(1., 400. / std::min(bgr.cols, bgr.rows));
+Paper evenLighting(const cv::Mat &source) {
+  const double scale = std::min(1., 400. / std::min(source.cols, source.rows));
   cv::Mat small, luma, bright;
-  cv::resize(bgr, small, {}, scale, scale, cv::INTER_AREA);
+  cv::resize(source, small, {}, scale, scale, cv::INTER_AREA);
+  if (small.channels() == 4)
+    cv::cvtColor(small, small, cv::COLOR_RGBA2BGR);
   small.convertTo(small, CV_32FC3);
   cv::cvtColor(small, luma, cv::COLOR_BGR2GRAY);
   double maximum;
@@ -70,20 +87,24 @@ Paper evenLighting(const cv::Mat &bgr) {
   bright.convertTo(bright, CV_8U);
   const auto means = cv::mean(small, bright);
   const double neutral = (means[0] + means[1] + means[2]) / 3.;
-  const cv::Scalar gains(neutral / std::max(means[0], 1.), neutral / std::max(means[1], 1.),
-                         neutral / std::max(means[2], 1.));
-  cv::multiply(small, gains, small);
-  cv::cvtColor(small, luma, cv::COLOR_BGR2GRAY);
-  std::vector<cv::Mat> channels;
-  cv::split(small, channels);
-  cv::Mat high, low, chroma, neutralMask;
-  cv::max(channels[0], channels[1], high);
-  cv::max(high, channels[2], high);
-  cv::min(channels[0], channels[1], low);
-  cv::min(low, channels[2], low);
-  cv::subtract(high, low, chroma);
-  cv::multiply(high, .12, high);
-  cv::compare(chroma, high, neutralMask, cv::CMP_LE);
+  const std::array<double, 3> gains{neutral / std::max(means[0], 1.), neutral / std::max(means[1], 1.),
+                                    neutral / std::max(means[2], 1.)};
+  const float g0 = float(gains[0]), g1 = float(gains[1]), g2 = float(gains[2]);
+  cv::Mat neutralMask(small.size(), CV_8U);
+  for (int y = 0; y < small.rows; ++y) {
+    const float *sRow = small.ptr<float>(y);
+    float *lRow = luma.ptr<float>(y);
+    uchar *nRow = neutralMask.ptr<uchar>(y);
+    for (int x = 0; x < small.cols; ++x) {
+      const float b = sRow[3 * x] * g0;
+      const float g = sRow[3 * x + 1] * g1;
+      const float r = sRow[3 * x + 2] * g2;
+      lRow[x] = 0.114f * b + 0.587f * g + 0.299f * r;
+      const float hi = std::max({b, g, r});
+      const float lo = std::min({b, g, r});
+      nRow[x] = (hi - lo) <= hi * 0.12f ? 255 : 0;
+    }
+  }
   const int shortSide = std::min(small.cols, small.rows);
   const int wideSide = odd(shortSide * .25), strokeSide = odd(shortSide * .05);
   cv::Mat nearby, brightMask, paperMask;
@@ -100,42 +121,46 @@ Paper evenLighting(const cv::Mat &bgr) {
   double global = cv::mean(luma, paperMask)[0];
   if (!(global > 0))
     cv::minMaxLoc(luma, nullptr, &global);
-  cv::Mat level(luma.size(), CV_32F, cv::Scalar(global)), sum, coverage, covered;
+  cv::Mat level(luma.size(), CV_32F, cv::Scalar(global)), sum, coverage;
   // Coarse to fine: the nearest scale with enough neutral, bright paper wins.
   for (int side : {shortSide | 1, wideSide, strokeSide}) {
     cv::blur(weighted, sum, {side, side});
     cv::blur(weight, coverage, {side, side});
-    cv::threshold(coverage, covered, .05, 255., cv::THRESH_BINARY);
-    covered.convertTo(covered, CV_8U);
-    cv::divide(sum, coverage, sum);
-    sum.copyTo(level, covered);
+    for (int y = 0; y < level.rows; ++y) {
+      const float *sRow = sum.ptr<float>(y);
+      const float *cRow = coverage.ptr<float>(y);
+      float *lRow = level.ptr<float>(y);
+      for (int x = 0; x < level.cols; ++x)
+        if (cRow[x] > .05f)
+          lRow[x] = sRow[x] / cRow[x];
+    }
   }
   cv::blur(level, level, {strokeSide, strokeSide});
   cv::minMaxLoc(level, nullptr, &maximum);
   cv::max(level, maximum * .5, level);
-  return {level, {gains[0], gains[1], gains[2]}};
+  return {level, gains};
 }
 float quantile(const cv::Mat &region) {
-  cv::Mat histogram;
-  const int channel = 0, bins = 256;
-  const float range[] = {0, 256};
-  const float *ranges[] = {range};
-  cv::calcHist(&region, 1, &channel, {}, histogram, 1, &bins, ranges);
-  float count = 0;
-  for (int i = 0; i < 256; ++i)
-    count += histogram.at<float>(i);
-  const double limit = count * .99;
-  float total = 0;
+  uint32_t hist[256]{};
+  const int rows = region.rows, cols = region.cols;
+  for (int y = 0; y < rows; ++y) {
+    const uchar *row = region.ptr<uchar>(y);
+    for (int x = 0; x < cols; ++x)
+      ++hist[row[x]];
+  }
+  const double limit = double(region.total()) * .99;
+  uint64_t total = 0;
   for (int i = 0; i < 256; ++i) {
-    total += histogram.at<float>(i);
-    if (total >= limit)
+    total += hist[i];
+    if (double(total) >= limit)
       return float(i);
   }
   return 255;
 }
 float percentile(std::vector<float> values) {
-  std::sort(values.begin(), values.end());
-  return values[roundPositive((values.size() - 1) * .9)];
+  const size_t idx = size_t(roundPositive((values.size() - 1) * .9));
+  std::nth_element(values.begin(), values.begin() + idx, values.end());
+  return values[idx];
 }
 struct InkDetail {
   cv::Mat ink, deepen, amount;
@@ -210,13 +235,18 @@ InkDetail measure(const cv::Mat &gray) {
     }
   return {ink, deepen, amount};
 }
-cv::Mat toneCurve(bool document) {
-  const double black = document ? .12 : .08, white = document ? .96 : .88, gamma = document ? 1.6 : 1.3;
-  cv::Mat curve(1, 256, CV_8U);
-  for (int i = 0; i < 256; ++i)
-    curve.at<uchar>(i) =
-        uchar(roundPositive(std::pow(std::clamp((i / 255. - black) / (white - black), 0., 1.), gamma) * 255.));
-  return curve;
+const std::array<uint8_t, 256> &toneCurve(bool document) {
+  static const auto make = [](bool doc) {
+    const double black = doc ? .12 : .08, white = doc ? .96 : .88, gamma = doc ? 1.6 : 1.3;
+    std::array<uint8_t, 256> curve{};
+    for (int i = 0; i < 256; ++i)
+      curve[i] =
+          uint8_t(roundPositive(std::pow(std::clamp((i / 255. - black) / (white - black), 0., 1.), gamma) * 255.));
+    return curve;
+  };
+  static const std::array<uint8_t, 256> documentCurve = make(true);
+  static const std::array<uint8_t, 256> enhanceCurve = make(false);
+  return document ? documentCurve : enhanceCurve;
 }
 void finish(std::vector<cv::Mat> &channels, const InkDetail &detail, bool document) {
   std::vector<cv::Mat> blurred(channels.size());
@@ -227,10 +257,7 @@ void finish(std::vector<cv::Mat> &channels, const InkDetail &detail, bool docume
     blurredPointers.push_back(&blurred[i]);
   }
   internal::ink(channelPointers, blurredPointers, detail.ink.empty() ? nullptr : &detail.ink, detail.deepen,
-                detail.amount);
-  const auto curve = toneCurve(document);
-  for (auto &channel : channels)
-    cv::LUT(channel, curve, channel);
+                detail.amount, toneCurve(document).data());
 }
 } // namespace
 void removeDocumentShadows(const PixelLease &source, const PixelAllocator &allocate) {
@@ -266,37 +293,33 @@ void filterDocument(const PixelLease &source, DocumentFilter filter, bool remove
     out.kept(converted);
     return;
   }
-  cv::Mat page;
-  cv::cvtColor(rgba, page, cv::COLOR_RGBA2BGR);
-  const auto paper = evenLighting(page);
+  const auto paper = evenLighting(rgba);
   // The JNI kernel boundary previously narrowed gains and scales separately.
   const std::array<float, 3> gains{float(paper.gains[0]), float(paper.gains[1]), float(paper.gains[2])};
   if (filter == DocumentFilter::enhance) {
     std::vector<cv::Mat> channels(3);
     std::vector<cv::Mat *> into;
     for (auto &channel : channels) {
-      channel.create(page.size(), CV_8U);
+      channel.create(rgba.size(), CV_8U);
       into.push_back(&channel);
     }
     const float scales[]{float(255. * paper.gains[0]), float(255. * paper.gains[1]), float(255. * paper.gains[2])};
-    internal::divide(page, into, paper.level, scales);
-    cv::merge(channels, page);
-    cv::Mat gray;
-    cv::cvtColor(page, gray, cv::COLOR_BGR2GRAY);
+    cv::Mat gray(rgba.size(), CV_8U);
+    internal::divide(rgba, into, paper.level, scales, &gray);
     finish(channels, measure(gray), false);
     // Merging in the requested channel order replaces a separate color conversion pass.
     if (color == PixelFormat::rgb8)
       std::swap(channels[0], channels[2]);
-    const auto out = target(allocate, color, page.size());
+    const auto out = target(allocate, color, rgba.size());
     cv::Mat merged = out.mat;
     cv::merge(channels, merged);
     out.kept(merged);
     return;
   }
   const float weights[]{.114f, .587f, .299f};
-  const auto out = target(allocate, PixelFormat::gray8, page.size());
+  const auto out = target(allocate, PixelFormat::gray8, rgba.size());
   cv::Mat gray = out.mat;
-  internal::grayDivide(page, gray, paper.level, weights, gains.data(), 255.f);
+  internal::grayDivide(rgba, gray, paper.level, weights, gains.data(), 255.f);
   std::vector<cv::Mat> channels{gray};
   finish(channels, measure(gray), filter == DocumentFilter::blackWhite);
   out.kept(channels[0]);

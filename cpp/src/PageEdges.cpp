@@ -29,28 +29,28 @@ const std::array<std::array<double, 31>, 3> terms = [] {
   return values;
 }();
 int rounded(double value) { return static_cast<int>(std::floor(value + .5)); }
-std::optional<int> strongestStep(const unsigned char *start, ptrdiff_t outward, int band) {
+std::optional<int> strongestStep(const unsigned char *start, ptrdiff_t outward, int band,
+                                 std::array<std::vector<int>, 3> &sums) {
   const int length = 2 * band + 1;
-  std::array<std::vector<int>, 3> sums;
-  for (auto &channel : sums)
-    channel.resize(length + 1);
+  for (auto &channel : sums) {
+    channel.resize(size_t(length) + 1);
+    channel[0] = 0;
+  }
   for (int i = 0; i < length; ++i) {
     const auto *pixel = start + (i - band) * outward;
     for (size_t c = 0; c < 3; ++c)
       sums[c][i + 1] = sums[c][i] + pixel[c];
   }
   std::optional<int> best;
-  double bestStep = minStep * stepWindow;
+  int bestStepSq = static_cast<int>((minStep * stepWindow) * (minStep * stepWindow));
   for (int i = stepWindow; i < length - stepWindow; ++i) {
-    double squared = 0;
+    int squared = 0;
     for (size_t c = 0; c < 3; ++c) {
-      const int inside = sums[c][i] - sums[c][i - stepWindow];
-      const int outside = sums[c][i + 1 + stepWindow] - sums[c][i + 1];
-      squared += double((outside - inside) * (outside - inside));
+      const int diff = (sums[c][i + 1 + stepWindow] - sums[c][i + 1]) - (sums[c][i] - sums[c][i - stepWindow]);
+      squared += diff * diff;
     }
-    const double step = std::sqrt(squared);
-    if (step >= bestStep) {
-      bestStep = step;
+    if (squared >= bestStepSq) {
+      bestStepSq = squared;
       best = i - band;
     }
   }
@@ -163,9 +163,7 @@ std::optional<EdgeCurve> fit(const Offsets &offsets, int band) {
     largest = std::max(largest, std::abs(curve.at(i / 20.0)));
   return largest >= minBend && largest <= band - stepWindow ? std::optional(curve) : std::nullopt;
 }
-void keepInside(PageEdges &edges, const cv::Mat &homography, int width, int height, int sourceWidth, int sourceHeight) {
-  cv::Mat inverse;
-  cv::invert(homography, inverse);
+void keepInside(PageEdges &edges, const cv::Mat &inverse, int width, int height, int sourceWidth, int sourceHeight) {
   const double *h = inverse.ptr<double>();
   for (size_t side = 0; side < 4; ++side)
     if (edges[side]) {
@@ -183,52 +181,67 @@ void keepInside(PageEdges &edges, const cv::Mat &homography, int width, int heig
     }
 }
 } // namespace
-PageEdges findPageEdges(const cv::Mat &source, const cv::Mat &homography, int width, int height) {
+PageEdges findPageEdges(const cv::Mat &source, const cv::Mat &homography, const cv::Mat &inverse, int width,
+                        int height) {
   const double scale = detectionLongSide / std::max(width, height);
   const int w = std::max(1, rounded(width * scale)), h = std::max(1, rounded(height * scale));
   const int bandX = std::max(minBand, rounded(bandFraction * w)), bandY = std::max(minBand, rounded(bandFraction * h));
-  cv::Mat toCanvas(3, 3, CV_64F), canvas;
+  const int canvasW = w + 2 * bandX + 1, canvasH = h + 2 * bandY + 1;
+  // CV_8U GaussianBlur with sigma=1.2 uses a 9x9 kernel (half-width 4).
+  constexpr int blurPad = 4;
+  cv::Mat toStrip(3, 3, CV_64F), strip;
   const auto *m = homography.ptr<double>();
-  auto *out = toCanvas.ptr<double>();
-  for (size_t i = 0; i < 9; ++i)
-    out[i] = i >= 6 ? m[i] : m[i] * scale + m[6 + i % 3] * (i < 3 ? bandX : bandY);
-  cv::warpPerspective(source, canvas, toCanvas, {w + 2 * bandX + 1, h + 2 * bandY + 1}, cv::INTER_LINEAR,
-                      cv::BORDER_REPLICATE);
-  cv::GaussianBlur(canvas, canvas, {0, 0}, blurSigma);
+  auto *out = toStrip.ptr<double>();
+  std::array<std::vector<int>, 3> sums;
+  for (auto &channel : sums)
+    channel.reserve(size_t(2 * std::max(bandX, bandY)) + 2);
   PageEdges edges;
   for (size_t side = 0; side < 4; ++side) {
     const bool alongWidth = side == 0 || side == 2;
     const int band = alongWidth ? bandY : bandX;
+    const int roiX = side == 1 ? std::max(0, canvasW - (2 * bandX + 1 + blurPad)) : 0;
+    const int roiY = side == 2 ? std::max(0, canvasH - (2 * bandY + 1 + blurPad)) : 0;
+    const int stripW = alongWidth ? canvasW : (side == 3 ? std::min(canvasW, 2 * bandX + 1 + blurPad) : canvasW - roiX);
+    const int stripH = !alongWidth ? canvasH : (side == 0 ? std::min(canvasH, 2 * bandY + 1 + blurPad) : canvasH - roiY);
+    for (size_t i = 0; i < 9; ++i)
+      out[i] = i >= 6 ? m[i] : m[i] * scale + m[6 + i % 3] * (i < 3 ? (bandX - roiX) : (bandY - roiY));
+    cv::warpPerspective(source, strip, toStrip, {stripW, stripH}, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+    cv::GaussianBlur(strip, strip, {0, 0}, blurSigma);
     Offsets offsets;
     for (size_t i = 0; i < 31; ++i) {
-      const int x = alongWidth ? rounded(bandX + stations[i] * w) : side == 1 ? bandX + w : bandX;
-      const int y = !alongWidth ? rounded(bandY + stations[i] * h) : side == 0 ? bandY : bandY + h;
-      const ptrdiff_t outward = side == 0   ? -ptrdiff_t(canvas.step)
+      const int x = (alongWidth ? rounded(bandX + stations[i] * w) : side == 1 ? bandX + w : bandX) - roiX;
+      const int y = (!alongWidth ? rounded(bandY + stations[i] * h) : side == 0 ? bandY : bandY + h) - roiY;
+      const ptrdiff_t outward = side == 0   ? -ptrdiff_t(strip.step)
                                 : side == 1 ? 4
-                                : side == 2 ? ptrdiff_t(canvas.step)
+                                : side == 2 ? ptrdiff_t(strip.step)
                                             : -4;
-      offsets[i] = strongestStep(canvas.ptr(y) + x * 4, outward, band);
+      offsets[i] = strongestStep(strip.ptr(y) + x * 4, outward, band, sums);
     }
     edges[side] = fit(offsets, band);
     if (edges[side])
       for (double &c : edges[side]->coefficients)
         c /= scale;
   }
-  keepInside(edges, homography, width, height, source.cols, source.rows);
+  keepInside(edges, inverse, width, height, source.cols, source.rows);
   return edges;
 }
 void remapPageEdges(const cv::Mat &source, cv::Mat &into, const cv::Mat &inverse, const PageEdges &edges) {
-  std::vector<float> left(into.rows), right(into.rows), top(into.cols), bottom(into.cols);
+  std::vector<float> left(into.rows), right(into.rows);
   for (int y = 0; y < into.rows; ++y) {
     const double t = double(y) / into.rows;
     left[y] = float(edges[3] ? edges[3]->at(t) : 0);
     right[y] = float(edges[1] ? edges[1]->at(t) : 0);
   }
-  for (int x = 0; x < into.cols; ++x) {
-    const double t = double(x) / into.cols;
-    top[x] = float(edges[0] ? edges[0]->at(t) : 0);
-    bottom[x] = float(edges[2] ? edges[2]->at(t) : 0);
+  if (edges[0] || edges[2]) {
+    std::vector<float> top(into.cols), bottom(into.cols);
+    for (int x = 0; x < into.cols; ++x) {
+      const double t = double(x) / into.cols;
+      top[x] = float(edges[0] ? edges[0]->at(t) : 0);
+      bottom[x] = float(edges[2] ? edges[2]->at(t) : 0);
+    }
+    remap(source, into, inverse.ptr<double>(), left.data(), right.data(), top.data(), bottom.data());
+  } else {
+    remap(source, into, inverse.ptr<double>(), left.data(), right.data(), nullptr, nullptr);
   }
-  remap(source, into, inverse.ptr<double>(), left.data(), right.data(), top.data(), bottom.data());
 }
 } // namespace document_scanner::internal

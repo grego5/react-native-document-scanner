@@ -9,6 +9,6 @@ struct EdgeCurve final {
 };
 // Top, right, bottom, left. Missing/unsupported sides remain straight.
 using PageEdges = std::array<std::optional<EdgeCurve>, 4>;
-PageEdges findPageEdges(const cv::Mat &rgba, const cv::Mat &homography, int width, int height);
+PageEdges findPageEdges(const cv::Mat &rgba, const cv::Mat &homography, const cv::Mat &inverse, int width, int height);
 void remapPageEdges(const cv::Mat &source, cv::Mat &into, const cv::Mat &inverse, const PageEdges &edges);
 } // namespace document_scanner::internal

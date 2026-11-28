@@ -1,11 +1,13 @@
 #include <document_scanner/PdfWriter.hpp>
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
-#include <iomanip>
+#include <cstring>
 #include <limits>
-#include <locale>
-#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 namespace document_scanner::pdf {
 namespace {
@@ -23,15 +25,16 @@ void validSize(Size s) {
 }
 uint32_t rounded(double value) { return uint32_t(std::min(double(INT32_MAX), std::max(1., std::floor(value + .5)))); }
 std::string number(double value) {
-  std::ostringstream text;
-  text.imbue(std::locale::classic());
-  text << std::fixed << std::setprecision(4) << value;
-  auto out = text.str();
-  while (out.back() == '0')
-    out.pop_back();
-  if (out.back() == '.')
-    out.pop_back();
-  return out;
+  char buf[64];
+  const auto res = std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::fixed, 4);
+  if (res.ec != std::errc{})
+    throw std::runtime_error("PDF number formatting failed.");
+  char *end = res.ptr;
+  while (end > buf && end[-1] == '0')
+    --end;
+  if (end > buf && end[-1] == '.')
+    --end;
+  return std::string(buf, size_t(end - buf));
 }
 uint32_t u32(std::span<const std::byte> bytes) {
   uint32_t out = 0;
@@ -41,13 +44,42 @@ uint32_t u32(std::span<const std::byte> bytes) {
 }
 struct Reader {
   const ByteSource &source;
+  std::array<std::byte, 4096> buf{};
+  uint64_t bufOffset = 0;
+  size_t bufSize = 0;
   bool range(uint64_t offset, uint64_t size) const { return offset <= source.length && size <= source.length - offset; }
-  std::vector<std::byte> read(uint64_t offset, size_t size) const {
-    if (!range(offset, size))
+  void readInto(uint64_t offset, std::span<std::byte> out) {
+    if (!range(offset, out.size()))
       throw std::runtime_error("Encoded image ended early.");
-    std::vector<std::byte> bytes(size);
-    source.read(offset, bytes);
-    return bytes;
+    size_t written = 0;
+    while (written < out.size()) {
+      const uint64_t pos = offset + written;
+      const size_t remaining = out.size() - written;
+      if (pos >= bufOffset && pos < bufOffset + bufSize) {
+        const size_t avail = size_t((bufOffset + bufSize) - pos);
+        const size_t take = std::min(avail, remaining);
+        std::memcpy(out.data() + written, buf.data() + size_t(pos - bufOffset), take);
+        written += take;
+      } else if (remaining >= buf.size()) {
+        source.read(pos, out.subspan(written));
+        written = out.size();
+      } else {
+        const size_t fill = size_t(std::min<uint64_t>(buf.size(), source.length - pos));
+        source.read(pos, std::span(buf).first(fill));
+        bufOffset = pos;
+        bufSize = fill;
+      }
+    }
+  }
+  std::byte readByte(uint64_t offset) {
+    std::byte b{};
+    readInto(offset, {&b, 1});
+    return b;
+  }
+  uint16_t readU16(uint64_t offset) {
+    std::array<std::byte, 2> b{};
+    readInto(offset, b);
+    return uint16_t(std::to_integer<unsigned>(b[0]) * 256u + std::to_integer<unsigned>(b[1]));
   }
 };
 void copy(const ByteSource &source, const std::vector<Range> &ranges, const ByteSink &sink) {
@@ -75,16 +107,45 @@ class Output {
 public:
   explicit Output(const ByteSink &sink) : sink_(sink) { require(bool(sink), "PDF requires an output sink."); }
   uint64_t count = 0;
+  void flush() {
+    if (!used_)
+      return;
+    const size_t n = used_;
+    used_ = 0;
+    sink_(std::span<const std::byte>(buf_).first(n));
+  }
   void bytes(std::span<const std::byte> data) {
     if (data.size() > std::numeric_limits<uint64_t>::max() - count)
       throw std::runtime_error("PDF output size overflow.");
+    flush();
     sink_(data);
     count += data.size();
   }
-  void ascii(const std::string &text) { bytes({reinterpret_cast<const std::byte *>(text.data()), text.size()}); }
+  void ascii(std::string_view text) {
+    if (text.size() > std::numeric_limits<uint64_t>::max() - count)
+      throw std::runtime_error("PDF output size overflow.");
+    const auto *src = reinterpret_cast<const std::byte *>(text.data());
+    size_t remaining = text.size();
+    while (remaining) {
+      if (used_ == buf_.size())
+        flush();
+      if (used_ == 0 && remaining >= buf_.size()) {
+        sink_({src, remaining});
+        break;
+      }
+      const size_t take = std::min(buf_.size() - used_, remaining);
+      std::memcpy(buf_.data() + used_, src, take);
+      used_ += take;
+      src += take;
+      remaining -= take;
+    }
+    count += text.size();
+  }
 
 private:
   const ByteSink &sink_;
+  std::array<std::byte, 8192> buf_{};
+  size_t used_ = 0;
 };
 } // namespace
 Layout validate(const Options &o) {
@@ -186,17 +247,18 @@ std::optional<ImageInfo> probe(const ByteSource &source) {
   Reader r{source};
   if (source.length < 8)
     return {};
-  const auto signature = r.read(0, 8);
+  std::array<std::byte, 8> signature{};
+  r.readInto(0, signature);
   if (signature[0] == std::byte{255} && signature[1] == std::byte{216}) {
     uint64_t offset = 2;
     while (r.range(offset, 4)) {
-      auto marker = r.read(offset++, 1)[0];
+      auto marker = r.readByte(offset++);
       if (marker != std::byte{255})
         return {};
       do {
         if (!r.range(offset, 1))
           return {};
-        marker = r.read(offset++, 1)[0];
+        marker = r.readByte(offset++);
       } while (marker == std::byte{255});
       const unsigned kind = std::to_integer<unsigned>(marker);
       if (kind == 217 || kind == 218)
@@ -205,14 +267,14 @@ std::optional<ImageInfo> probe(const ByteSource &source) {
         continue;
       if (!r.range(offset, 2))
         return {};
-      const auto len = r.read(offset, 2);
-      const unsigned length = std::to_integer<unsigned>(len[0]) * 256 + std::to_integer<unsigned>(len[1]);
+      const unsigned length = r.readU16(offset);
       if (length < 2 || !r.range(offset, length))
         return {};
       if (kind >= 192 && kind <= 207 && kind != 196 && kind != 200 && kind != 204) {
         if (kind > 194 || length < 8)
           return {};
-        const auto header = r.read(offset + 2, 6);
+        std::array<std::byte, 6> header{};
+        r.readInto(offset + 2, header);
         if (header[0] != std::byte{8})
           return {};
         const uint32_t h = std::to_integer<unsigned>(header[1]) * 256 + std::to_integer<unsigned>(header[2]);
@@ -236,18 +298,20 @@ std::optional<ImageInfo> probe(const ByteSource &source) {
   std::optional<unsigned> transparent;
   std::vector<Range> ranges;
   while (r.range(offset, 12)) {
-    const auto header = r.read(offset, 8);
+    std::array<std::byte, 8> header{};
+    r.readInto(offset, header);
     const uint32_t length = u32(header);
     const uint64_t start = offset + 8;
     if (length > INT32_MAX || !r.range(start, uint64_t(length) + 4))
       return {};
-    const std::string type(reinterpret_cast<const char *>(header.data() + 4), 4);
+    const std::string_view type(reinterpret_cast<const char *>(header.data() + 4), 4);
     if (!width && type != "IHDR")
       return {};
     if (type == "IHDR") {
       if (length != 13 || width)
         return {};
-      const auto data = r.read(start, 13);
+      std::array<std::byte, 13> data{};
+      r.readInto(start, data);
       width = u32(data);
       height = u32(std::span(data).subspan(4));
       if (!width || !height || width > INT32_MAX || height > INT32_MAX || data[8] != std::byte{4} ||
@@ -256,8 +320,7 @@ std::optional<ImageInfo> probe(const ByteSource &source) {
     } else if (type == "tRNS") {
       if (length != 2 || transparent)
         return {};
-      const auto data = r.read(start, 2);
-      const unsigned sample = std::to_integer<unsigned>(data[0]) * 256 + std::to_integer<unsigned>(data[1]);
+      const unsigned sample = r.readU16(start);
       if (sample > 15)
         return {};
       transparent = sample;
@@ -280,6 +343,7 @@ void write(size_t pageCount, const Options &options, ImageAdapter &images, const
   const auto layout = validate(options);
   Output out(sink);
   std::vector<uint64_t> offsets;
+  offsets.reserve(2 + pageCount * 3);
   auto object = [&] {
     offsets.push_back(out.count);
     out.ascii(std::to_string(offsets.size()) + " 0 obj\n");
@@ -292,6 +356,7 @@ void write(size_t pageCount, const Options &options, ImageAdapter &images, const
   for (size_t i = 0; i < pageCount; ++i)
     out.ascii((i ? " " : "") + std::to_string(3 + i * 3) + " 0 R");
   out.ascii("] /Count " + std::to_string(pageCount) + " >>\nendobj\n");
+  out.flush();
   for (size_t index = 0; index < pageCount; ++index) {
     const auto source = images.open(index);
     const auto direct = probe(source);
@@ -348,12 +413,16 @@ void write(size_t pageCount, const Options &options, ImageAdapter &images, const
   for (auto offset : offsets) {
     if (offset > 9999999999ULL)
       throw std::runtime_error("PDF exceeds classic xref offset limit.");
-    std::ostringstream value;
-    value.imbue(std::locale::classic());
-    value << std::setw(10) << std::setfill('0') << offset;
-    out.ascii(value.str() + " 00000 n \n");
+    char entry[21] = "0000000000 00000 n \n";
+    uint64_t v = offset;
+    for (int i = 9; i >= 0; --i) {
+      entry[i] = char('0' + (v % 10u));
+      v /= 10u;
+    }
+    out.ascii({entry, 20});
   }
   out.ascii("trailer\n<< /Size " + std::to_string(offsets.size() + 1) + " /Root 1 0 R >>\nstartxref\n" +
             std::to_string(xref) + "\n%%EOF\n");
+  out.flush();
 }
 } // namespace document_scanner::pdf

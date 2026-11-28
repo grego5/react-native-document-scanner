@@ -5,6 +5,7 @@
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace document_scanner {
@@ -51,20 +52,124 @@ GeometricRenderInfo renderGeometry(const PixelLease &lease, const Corners &norma
   const cv::Size outputSize(int(output.width), int(output.height));
   const bool inside = std::all_of(
       q.begin(), q.end(), [&](Point p) { return p.x >= 0 && p.x <= size.width && p.y >= 0 && p.y <= size.height; });
-  internal::PageEdges edges;
-  if (follow && inside)
-    edges = internal::findPageEdges(source, homography, int(output.width), int(output.height));
-  const bool curved = std::any_of(edges.begin(), edges.end(), [](const auto &edge) { return edge.has_value(); });
-  cv::Mat sourceMask(source.rows, source.cols, CV_8UC1, cv::Scalar(255)), warpedMask;
-  cv::warpPerspective(sourceMask, warpedMask, homography, outputSize, cv::INTER_NEAREST, cv::BORDER_CONSTANT,
-                      cv::Scalar(0));
-  if (cv::countNonZero(warpedMask) == 0)
-    throw std::runtime_error("The selected document contains no captured image pixels.");
   g::Matrix h;
   std::copy_n(homography.ptr<double>(), 9, h.begin());
   auto polygon = g::normalizedOutputPolygon(g::clipImageToCorners(q, size), h, output);
   if (polygon.size() < 3)
     throw std::runtime_error("The selected document does not overlap the captured image.");
+  {
+    const double *inv = inverse.ptr<double>();
+    const auto mapsInside = [&](int x, int y) {
+      const double d = inv[6] * x + inv[7] * y + inv[8];
+      if (!std::isfinite(d) || d == 0.0)
+        return false;
+      const double sx = (inv[0] * x + inv[1] * y + inv[2]) / d;
+      const double sy = (inv[3] * x + inv[4] * y + inv[5]) / d;
+      if (!std::isfinite(sx) || !std::isfinite(sy))
+        return false;
+      const int ix = cvRound(sx), iy = cvRound(sy);
+      return ix >= 0 && ix < int(size.width) && iy >= 0 && iy < int(size.height);
+    };
+    double sumX = 0, sumY = 0;
+    for (const Point &p : polygon) {
+      sumX += p.x;
+      sumY += p.y;
+    }
+    const int maxOutX = int(output.width) - 1, maxOutY = int(output.height) - 1;
+    const int cx = std::clamp(int(std::floor((sumX / polygon.size()) * output.width)), 0, maxOutX);
+    const int cy = std::clamp(int(std::floor((sumY / polygon.size()) * output.height)), 0, maxOutY);
+    bool hasPixel = mapsInside(cx, cy);
+    if (!hasPixel) {
+      // Clip q against the full INTER_NEAREST sampling region [-0.5, W - 0.5] x [-0.5, H - 0.5]
+      // so enlarged warps covering only the [-0.5, 0) rounding margin are not missed.
+      std::vector<Point> samplePoly(q.begin(), q.end());
+      const auto clipAxis = [&](bool isX, double bound, bool keepGreater) {
+        if (samplePoly.empty())
+          return;
+        std::vector<Point> next;
+        next.reserve(samplePoly.size() + 1);
+        const Point *prev = &samplePoly.back();
+        auto insidePlane = [&](const Point &p) {
+          const double v = isX ? p.x : p.y;
+          return keepGreater ? (v >= bound) : (v <= bound);
+        };
+        bool prevIn = insidePlane(*prev);
+        for (const Point &cur : samplePoly) {
+          const bool curIn = insidePlane(cur);
+          if (curIn != prevIn) {
+            const double a = isX ? prev->x : prev->y;
+            const double b = isX ? cur.x : cur.y;
+            const double t = (bound - a) / (b - a);
+            next.push_back(isX ? Point{bound, prev->y + t * (cur.y - prev->y)}
+                               : Point{prev->x + t * (cur.x - prev->x), bound});
+          }
+          if (curIn)
+            next.push_back(cur);
+          prev = &cur;
+          prevIn = curIn;
+        }
+        samplePoly = std::move(next);
+      };
+      clipAxis(true, -0.5, true);
+      clipAxis(true, double(size.width) - 0.5, false);
+      clipAxis(false, -0.5, true);
+      clipAxis(false, double(size.height) - 0.5, false);
+      if (!samplePoly.empty()) {
+        int x0 = 0, x1 = maxOutX, y0 = 0, y1 = maxOutY;
+        double sMinX = std::numeric_limits<double>::infinity(), sMaxX = -std::numeric_limits<double>::infinity();
+        double sMinY = std::numeric_limits<double>::infinity(), sMaxY = -std::numeric_limits<double>::infinity();
+        bool validBounds = true;
+        for (const Point &p : samplePoly) {
+          const double d = h[6] * p.x + h[7] * p.y + h[8];
+          if (!std::isfinite(d) || d <= 0.0) {
+            validBounds = false;
+            break;
+          }
+          const double ox = (h[0] * p.x + h[1] * p.y + h[2]) / d;
+          const double oy = (h[3] * p.x + h[4] * p.y + h[5]) / d;
+          if (!std::isfinite(ox) || !std::isfinite(oy)) {
+            validBounds = false;
+            break;
+          }
+          sMinX = std::min(sMinX, ox);
+          sMaxX = std::max(sMaxX, ox);
+          sMinY = std::min(sMinY, oy);
+          sMaxY = std::max(sMaxY, oy);
+        }
+        if (validBounds) {
+          x0 = std::clamp(int(std::floor(sMinX)) - 1, 0, maxOutX);
+          x1 = std::clamp(int(std::ceil(sMaxX)) + 1, 0, maxOutX);
+          y0 = std::clamp(int(std::floor(sMinY)) - 1, 0, maxOutY);
+          y1 = std::clamp(int(std::ceil(sMaxY)) + 1, 0, maxOutY);
+        }
+        for (int y = y0; y <= y1 && !hasPixel; ++y) {
+          const double row0 = inv[1] * y + inv[2];
+          const double row3 = inv[4] * y + inv[5];
+          const double row6 = inv[7] * y + inv[8];
+          for (int x = x0; x <= x1; ++x) {
+            const double d = inv[6] * x + row6;
+            if (!std::isfinite(d) || d == 0.0)
+              continue;
+            const double sx = (inv[0] * x + row0) / d;
+            const double sy = (inv[3] * x + row3) / d;
+            if (!std::isfinite(sx) || !std::isfinite(sy))
+              continue;
+            const int ix = cvRound(sx), iy = cvRound(sy);
+            if (ix >= 0 && ix < int(size.width) && iy >= 0 && iy < int(size.height)) {
+              hasPixel = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!hasPixel)
+      throw std::runtime_error("The selected document contains no captured image pixels.");
+  }
+  internal::PageEdges edges;
+  if (follow && inside)
+    edges = internal::findPageEdges(source, homography, inverse, int(output.width), int(output.height));
+  const bool curved = std::any_of(edges.begin(), edges.end(), [](const auto &edge) { return edge.has_value(); });
   const auto out = internal::target(allocate, PixelFormat::rgba8, outputSize);
   cv::Mat warped = out.mat;
   if (curved)

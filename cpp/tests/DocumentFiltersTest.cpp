@@ -214,6 +214,25 @@ void callerTargets() {
     filterDocument(lease, DocumentFilter::grayscale, false, PixelFormat::rgb8,
                    [&](PixelFormat, Size size) { return PixelTarget{small, size.width}; });
   });
+  // In-place removeDocumentShadows followed by filterDocument(..., false) matches filterDocument(..., true)
+  // without mutating the original source PixelLease.
+  const auto originalBytes = std::vector<std::byte>(lease.view().bytes().begin(), lease.view().bytes().end());
+  for (auto filter : {DocumentFilter::enhance, DocumentFilter::grayscale, DocumentFilter::blackWhite}) {
+    const auto combined = filterDocument(lease, filter, true);
+    const auto combinedLease = combined.lease();
+    std::vector<std::byte> working(originalBytes.begin(), originalBytes.end());
+    const PixelLease workLease(std::make_shared<int>(), working, layout);
+    removeDocumentShadows(workLease, [&](PixelFormat, Size) { return PixelTarget{working, layout.rowStride}; });
+    const auto twoStep = filterDocument(workLease, filter, false);
+    const auto twoStepLease = twoStep.lease();
+    const auto a = combinedLease.view().bytes(), b = twoStepLease.view().bytes();
+    check(a.size() == b.size(), "Two-step in-place shadow/filter size differs");
+    for (size_t i = 0; i < a.size(); ++i)
+      check(std::abs(int(std::to_integer<unsigned>(a[i])) - int(std::to_integer<unsigned>(b[i]))) <= 1,
+            "Two-step in-place shadow/filter differs by more than one level");
+  }
+  check(std::equal(originalBytes.begin(), originalBytes.end(), lease.view().bytes().begin()),
+        "filterDocument(..., true) mutated input PixelLease");
 }
 } // namespace
 int main() {

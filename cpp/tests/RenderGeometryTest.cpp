@@ -246,6 +246,95 @@ void decodedRegion() {
   check(samePixels(local.pixels, region.pixels) && samePolygon(local.validContentPolygon, region.validContentPolygon),
         "Decoded region lost photo origin or sample scale");
 }
+void overlapAndSideOnlyBend() {
+  // (a) Partially overlapping quad (inside == false) produces clipped polygon and expected pixels.
+  {
+    auto source = fixture("flat");
+    const Corners partial = rect(.5, .25, 1.25, .75);
+    const auto res = renderGeometry(source.lease(), partial, 1, std::nullopt, true);
+    check(!res.curved && res.validContentPolygon.size() == 4, "Partial overlap polygon mismatch");
+    const auto viewLease = res.pixels.lease();
+    const auto &view = viewLease.view();
+    check(view.at(view.layout().size.width - 1, view.layout().size.height / 2).red == 248,
+          "Out-of-source area did not fill with border");
+  }
+  // (b) Sub-pixel sliver overlapping only outside integer pixel centers must reject before allocate.
+  {
+    std::vector<std::byte> bytes(100 * 100 * 4, std::byte{200});
+    for (size_t i = 3; i < bytes.size(); i += 4)
+      bytes[i] = std::byte{255};
+    OwnedPixels source(std::move(bytes),
+                       {PixelFormat::rgba8, {100, 100}, 100 * 4, 4, {0, 0, 100, 100}, Orientation::upright});
+    // Left edge at x = 99.6 (inside [0, 100] polygon clip, but cvRound(99.6) == 100 >= width).
+    bool allocated = false, rejected = false;
+    try {
+      renderGeometry(source.lease(), rect(0.996, 0.1, 1.5, 0.9), 1, std::nullopt, false, [&](PixelFormat, Size) {
+        allocated = true;
+        return PixelTarget{};
+      });
+    } catch (const std::runtime_error &) {
+      rejected = true;
+    }
+    check(rejected && !allocated, "Sub-pixel sliver outside integer centers was not rejected before allocate");
+    // Valid inside-bounds quad producing a 1x1 output whose sole sample (0,0) maps to (100,100) (outside [0,100)).
+    allocated = false;
+    rejected = false;
+    const Corners inside1x1{Point{1.0, 1.0}, Point{0.98, 1.0}, Point{0.98, 0.98}, Point{1.0, 0.98}};
+    try {
+      renderGeometry(source.lease(), inside1x1, 1, 1.0, false, [&](PixelFormat, Size) {
+        allocated = true;
+        return PixelTarget{};
+      });
+    } catch (const std::runtime_error &) {
+      rejected = true;
+    }
+    check(rejected && !allocated, "Inside 1x1 quad with sample rounding outside source was not rejected before allocate");
+    // Enlarged edge-overlap crop whose geometric overlap is a thin sliver at x in [0, 0.01] while
+    // nearest-neighbor sampling rounds sx in [-0.5, 0) onto valid edge column 0 several output pixels away.
+    const Corners edgeOverlap = rect(-0.10, 0.10, 0.0001, 0.20);
+    const auto accepted = renderGeometry(source.lease(), edgeOverlap, 6.0, std::nullopt, false);
+    const auto acceptedLease = accepted.pixels.lease();
+    check(acceptedLease.view().layout().size.width > 50 && acceptedLease.view().layout().size.height > 50,
+          "Enlarged edge-overlap crop size unexpected");
+  }
+  // (c) Curved left/right edges with straight top/bottom exercises flatVertical remap fast path.
+  {
+    const auto bend = [](double a, double b, double t) { return t * (1 - t) * (a + b * t); };
+    const auto shade = [&](double sx, double sy) {
+      double x = sx - 80, y = sy - 60;
+      for (int i = 0; i < 30; ++i) {
+        const double u = x / 480, v = y / 360;
+        const double px = x - (1 - u) * bend(-12, -20, v) + u * bend(16, 0, v);
+        x += sx - 80 - px;
+      }
+      if (x < 0 || x > 480 || y < 0 || y > 360)
+        return 64;
+      bool line = false;
+      for (int i = 1; i <= 7; ++i)
+        line |= std::abs(x - i * 60) <= 1.5;
+      for (int i = 1; i <= 5; ++i)
+        line |= std::abs(y - i * 60) <= 1.5;
+      return x >= 20 && x <= 460 && y >= 20 && y <= 340 && line ? 0 : 255;
+    };
+    constexpr size_t stride = 640 * 4;
+    std::vector<std::byte> bytes(stride * 480);
+    for (int y = 0; y < 480; ++y)
+      for (int x = 0; x < 640; ++x) {
+        int sum = 0;
+        for (double dx : {-.25, .25})
+          for (double dy : {-.25, .25})
+            sum += shade(x + dx, y + dy);
+        auto *p = bytes.data() + y * stride + x * 4;
+        p[0] = p[1] = p[2] = std::byte(sum / 4);
+        p[3] = std::byte{255};
+      }
+    OwnedPixels source(std::move(bytes),
+                       {PixelFormat::rgba8, {640, 480}, stride, 4, {0, 0, 640, 480}, Orientation::upright});
+    const auto curved = renderGeometry(source.lease(), page, 1);
+    check(curved.curved, "Left/right-only bent page did not detect curvature");
+    grid(curved);
+  }
+}
 
 } // namespace
 int main() {
@@ -255,6 +344,7 @@ int main() {
     failuresAndUnsupported();
     callerTargets();
     decodedRegion();
+    overlapAndSideOnlyBend();
     std::cout << "Geometric render contracts passed\n";
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
