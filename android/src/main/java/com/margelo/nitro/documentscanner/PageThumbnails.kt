@@ -29,6 +29,8 @@ internal object PageThumbnails {
 
   /** Thumbnail files by page uri, so an evicted thumbnail decodes from its small file instead of the page. */
   private val files = ConcurrentHashMap<String, File>()
+  /** Reverse index from thumbnail file path to page URIs for O(1) retirement in [forget]. */
+  private val pathToUris = ConcurrentHashMap<String, MutableSet<String>>()
 
   fun cached(uri: String): Bitmap? = memory.get(uri)
 
@@ -36,7 +38,13 @@ internal object PageThumbnails {
   fun put(uri: String, bitmap: Bitmap, file: File? = null) {
     NitroModules.applicationContext?.let(::watchMemory)
     memory.put(uri, bitmap)
-    if (file != null) files[uri] = file
+    if (file != null) {
+      val previous = files.put(uri, file)
+      if (previous != null && previous.path != file.path) {
+        pathToUris[previous.path]?.remove(uri)
+      }
+      pathToUris.computeIfAbsent(file.path) { ConcurrentHashMap.newKeySet() }.add(uri)
+    }
   }
 
   /** The thumbnail of [uri]: cached, from its thumbnail file, or decoded small from the page itself. Worker threads. */
@@ -70,12 +78,20 @@ internal object PageThumbnails {
    * it, since cached bitmaps are never recycled.
    */
   fun forget(uris: Collection<String>) {
-    uris.forEach {
-      memory.remove(it)
-      files.remove(it)
+    for (uri in uris) {
+      memory.remove(uri)
+      files.remove(uri)?.let { previous ->
+        pathToUris[previous.path]?.let { set ->
+          set.remove(uri)
+          if (set.isEmpty()) pathToUris.remove(previous.path, set)
+        }
+      }
+      Uri.parse(uri).path?.let { path ->
+        pathToUris.remove(path)?.forEach { mappedUri ->
+          files.remove(mappedUri)
+        }
+      }
     }
-    val paths = uris.mapNotNullTo(HashSet()) { Uri.parse(it).path }
-    files.values.removeIf { it.path in paths }
   }
 
   /** Drops the cached bitmaps; files stay. */

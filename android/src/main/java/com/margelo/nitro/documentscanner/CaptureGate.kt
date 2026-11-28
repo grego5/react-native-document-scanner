@@ -24,6 +24,9 @@ internal enum class StabilityBreak { MOVING, SMEARED, TRACKING_LOST, NO_DOCUMENT
  */
 internal class CaptureStability(private val required: Int = REQUIRED_FRAMES) {
   private var reference: DocumentCorners? = null
+  private var refCx = 0.0
+  private var refCy = 0.0
+  private var refArea = 0.0
   /** Frames in the current sequence. */
   var count = 0
     private set
@@ -42,6 +45,9 @@ internal class CaptureStability(private val required: Int = REQUIRED_FRAMES) {
   fun reset() {
     count = 0
     reference = null
+    refCx = 0.0
+    refCy = 0.0
+    refArea = 0.0
     firstSensorNs = 0L
     latestSensorNs = 0L
     chainSequence = -1L
@@ -73,8 +79,13 @@ internal class CaptureStability(private val required: Int = REQUIRED_FRAMES) {
     if (requireDocument) {
       val corners = frame.guide ?: return restart(StabilityBreak.NO_DOCUMENT)
       // The page moved over the sequence though no single step was fast: this frame begins a new one.
-      reference?.let { if (drift(it, corners) != null) restart(StabilityBreak.DOCUMENT_MOVED) }
-      if (reference == null) reference = corners
+      reference?.let { if (driftAgainst(it, refCx, refCy, refArea, corners) != null) restart(StabilityBreak.DOCUMENT_MOVED) }
+      if (reference == null) {
+        reference = corners
+        refCx = centroidX(corners)
+        refCy = centroidY(corners)
+        refArea = quadArea(corners)
+      }
     }
     if (smearUnknown) {
       if (count > 0) chainSequence = frame.sequence
@@ -113,36 +124,38 @@ internal class CaptureStability(private val required: Int = REQUIRED_FRAMES) {
     const val MAX_SHAPE = 0.02
 
     /** Which of position, scale or shape [to] moved beyond its limit from [from]; null while it holds. */
-    fun drift(from: DocumentCorners, to: DocumentCorners): String? {
-      val a = corners(from)
-      val b = corners(to)
-      val (ax, ay) = centroid(a)
-      val (bx, by) = centroid(b)
+    fun drift(from: DocumentCorners, to: DocumentCorners): String? =
+      driftAgainst(from, centroidX(from), centroidY(from), quadArea(from), to)
+
+    private fun driftAgainst(
+      from: DocumentCorners,
+      ax: Double,
+      ay: Double,
+      fromArea: Double,
+      to: DocumentCorners,
+    ): String? {
+      val bx = centroidX(to)
+      val by = centroidY(to)
       if (hypot(bx - ax, by - ay) > MAX_SHIFT) return "position"
-      val scale = sqrt(area(b) / area(a))
+      val scale = sqrt(quadArea(to) / fromArea)
       if (!scale.isFinite() || abs(scale - 1) > MAX_SCALE) return "scale"
       // Corners relative to their centroid, the later outline scaled back, leave perspective and rotation.
-      var shape = 0.0
-      for (i in 0 until 4) {
-        val dx = (b[i * 2] - bx) / scale - (a[i * 2] - ax)
-        val dy = (b[i * 2 + 1] - by) / scale - (a[i * 2 + 1] - ay)
-        shape = max(shape, hypot(dx, dy))
-      }
+      var shape = hypot((to.topLeft.x - bx) / scale - (from.topLeft.x - ax), (to.topLeft.y - by) / scale - (from.topLeft.y - ay))
+      shape = max(shape, hypot((to.topRight.x - bx) / scale - (from.topRight.x - ax), (to.topRight.y - by) / scale - (from.topRight.y - ay)))
+      shape = max(shape, hypot((to.bottomRight.x - bx) / scale - (from.bottomRight.x - ax), (to.bottomRight.y - by) / scale - (from.bottomRight.y - ay)))
+      shape = max(shape, hypot((to.bottomLeft.x - bx) / scale - (from.bottomLeft.x - ax), (to.bottomLeft.y - by) / scale - (from.bottomLeft.y - ay)))
       return if (shape > MAX_SHAPE) "shape" else null
     }
 
-    private fun corners(q: DocumentCorners) = doubleArrayOf(
-      q.topLeft.x, q.topLeft.y, q.topRight.x, q.topRight.y, q.bottomRight.x, q.bottomRight.y, q.bottomLeft.x, q.bottomLeft.y,
-    )
+    private fun centroidX(q: DocumentCorners) = (q.topLeft.x + q.topRight.x + q.bottomRight.x + q.bottomLeft.x) / 4
 
-    private fun centroid(c: DoubleArray) = (c[0] + c[2] + c[4] + c[6]) / 4 to (c[1] + c[3] + c[5] + c[7]) / 4
+    private fun centroidY(q: DocumentCorners) = (q.topLeft.y + q.topRight.y + q.bottomRight.y + q.bottomLeft.y) / 4
 
-    private fun area(c: DoubleArray): Double {
-      var sum = 0.0
-      for (i in 0 until 4) {
-        val j = (i + 1) % 4
-        sum += c[i * 2] * c[j * 2 + 1] - c[j * 2] * c[i * 2 + 1]
-      }
+    private fun quadArea(q: DocumentCorners): Double {
+      val sum = (q.topLeft.x * q.topRight.y - q.topRight.x * q.topLeft.y) +
+        (q.topRight.x * q.bottomRight.y - q.bottomRight.x * q.topRight.y) +
+        (q.bottomRight.x * q.bottomLeft.y - q.bottomLeft.x * q.bottomRight.y) +
+        (q.bottomLeft.x * q.topLeft.y - q.topLeft.x * q.bottomLeft.y)
       return abs(sum) / 2
     }
   }

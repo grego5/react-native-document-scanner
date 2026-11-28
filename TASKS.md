@@ -1,6 +1,6 @@
 # Document scanner hot-path efficiency plan
 
-Status: In Progress (Tasks 01–03 & 04 Pass A host C++ verified; Task 05 JNI copies & Task 06 Android JVM verified; Tasks 11–12 JS/TS checks verified; remaining tasks planned)
+Status: In Progress (Tasks 01–03 & 04 Pass A host C++ verified; Tasks 05 JNI, 06, 07 safe cut & 08 Android JVM verified; Tasks 11–12 JS/TS checks verified; iOS 09–10 and device/Pass-B follow-ups pending)
 
 Optimize verified hot paths across the document scanner workflow—shared C++20 engine, Android Kotlin/JNI, iOS Swift/ObjC++, and TypeScript/React—by consolidating passes and array chains, hoisting reusable derivatives upstream, replacing linear scans with indexed lookups, and eliminating redundant buffers, allocations, and lock contention.
 
@@ -35,8 +35,8 @@ Tasks are grouped by subsystem with only real technical dependencies enforced, s
 | 04 | [Optimize tensor preprocessing, optical flow, and motion RANSAC](Tasks/04-optimize-tensor-preprocessing-and-flow-motion.md) | 2 — Shared C++ | High | None | In Progress (Pass A host C++ verified; Pass B pending) |
 | 05 | [Eliminate Android JNI array copies and split FastCores worker verification](Tasks/05-optimize-android-jni-bridges-and-fastcores.md) | 3 — Android | Medium | None | In Progress (JNI/Kotlin copies JVM verified; FastCores split out) |
 | 06 | [Eliminate Android PrintSpot, FocusEvidence, and PhotoSharpness allocations](Tasks/06-optimize-android-print-sharpness-and-focus-evidence.md) | 3 — Android | Medium | None | Completed (Android JVM verified) |
-| 07 | [Consolidate Android sensor history queries and per-frame detector work](Tasks/07-consolidate-android-sensor-history-and-camera-frame-work.md) | 3 — Android | High | None | Planned |
-| 08 | [Optimize Android session exports, image loaders, resource cleanup, and overlays](Tasks/08-optimize-android-session-exports-loaders-and-views.md) | 3 — Android | Medium | [02](Tasks/02-consolidate-document-filter-passes-and-kernels.md) | Planned |
+| 07 | [Consolidate Android sensor history queries and per-frame detector work](Tasks/07-consolidate-android-sensor-history-and-camera-frame-work.md) | 3 — Android | High | None | In Progress (safe first cut JVM verified; upstream sensor derivatives gated on trace replay) |
+| 08 | [Optimize Android session exports, image loaders, resource cleanup, and overlays](Tasks/08-optimize-android-session-exports-loaders-and-views.md) | 3 — Android | Medium | [02](Tasks/02-consolidate-document-filter-passes-and-kernels.md) | Completed (Android JVM verified; device tests pending) |
 | 09 | [Optimize iOS live tracking, inference bridge, and capture frame pipelines](Tasks/09-optimize-ios-live-tracking-and-inference-bridge.md) | 4 — iOS | High | None | Planned |
 | 10 | [Optimize iOS session snapshots, rendering/imports, and 60–120 fps views](Tasks/10-optimize-ios-session-rendering-imports-and-views.md) | 4 — iOS | Medium | [02](Tasks/02-consolidate-document-filter-passes-and-kernels.md), [03](Tasks/03-optimize-grayscale-png-and-pdf-io.md) | Planned |
 | 11 | [Optimize JS ScanSession synchronization, delta coalescing, and view wrappers](Tasks/11-optimize-js-scan-session-sync-and-view-wrappers.md) | 5 — TypeScript | Medium | None | Completed (`npm run check` verified) |

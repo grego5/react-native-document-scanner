@@ -67,7 +67,7 @@ internal class SessionResources internal constructor(
     /** Retires even a committed output, e.g. when the other half of a render fails or a revision is stale. */
     fun discard() {
       synchronized(lock) { resource.owned = false }
-      cleanupReady()
+      cleanupIfReady(resource)
     }
 
     override fun close() {
@@ -77,15 +77,15 @@ internal class SessionResources internal constructor(
         if (!committed) resource.owned = false
         resource.pins--
       }
-      cleanupReady()
+      cleanupIfReady(resource)
     }
   }
 
-  class RenderDestination internal constructor(val image: Output, val thumbnail: Output) : AutoCloseable {
-    init { require(image.owner === thumbnail.owner) }
+  class RenderDestination internal constructor(val image: Output, val thumbnail: Output?) : AutoCloseable {
+    init { require(thumbnail == null || image.owner === thumbnail.owner) }
     internal val owner: SessionResources get() = image.owner
-    fun discard() { image.discard(); thumbnail.discard() }
-    override fun close() { thumbnail.close(); image.close() }
+    fun discard() { image.discard(); thumbnail?.discard() }
+    override fun close() { thumbnail?.close(); image.close() }
   }
 
   val sessionId: String get() = workOwner.sessionId
@@ -109,8 +109,9 @@ internal class SessionResources internal constructor(
     }
   }
 
-  fun renderDestination(extension: String): RenderDestination {
+  fun renderDestination(extension: String, includeThumbnail: Boolean = true): RenderDestination {
     val image = output(Kind.RENDER, extension)
+    if (!includeThumbnail) return RenderDestination(image, null)
     try {
       return RenderDestination(image, output(Kind.THUMBNAIL))
     } catch (error: Throwable) {
@@ -130,13 +131,13 @@ internal class SessionResources internal constructor(
   fun remove(resource: Resource): CompletableFuture<Unit> {
     require(resource.owner === this) { "Resource belongs to another session." }
     synchronized(lock) { resource.owned = false }
-    cleanupReady()
+    cleanupIfReady(resource)
     return resource.deleted
   }
 
   private fun unpin(resource: Resource) {
     synchronized(lock) { resource.pins-- }
-    cleanupReady()
+    cleanupIfReady(resource)
   }
 
   /** Idempotent and nonblocking. The directory stays registered through all running work and leases. */
@@ -160,6 +161,23 @@ internal class SessionResources internal constructor(
     if (closed) throw ScannerException(ScannerErrorCode.PROCESSOR_DISPOSED)
   }
 
+  private fun cleanupIfReady(resource: Resource) {
+    var shouldDelete = false
+    var directoryReady = false
+    synchronized(lock) {
+      if (!resource.owned && resource.pins == 0 && !resource.cleanupScheduled) {
+        resource.cleanupScheduled = true
+        shouldDelete = true
+      }
+      if (closed && workDrained && records.isEmpty() && !directoryCleanupScheduled) {
+        directoryCleanupScheduled = true
+        directoryReady = true
+      }
+    }
+    if (shouldDelete) scheduleRemoval(resource)
+    if (directoryReady) scheduleDirectoryCleanup()
+  }
+
   private fun cleanupReady() {
     var directoryReady = false
     val ready = synchronized(lock) {
@@ -171,36 +189,47 @@ internal class SessionResources internal constructor(
       }
       ready
     }
-    ready.forEach { resource ->
-      registry.execute({
-        val result = runCatching {
-          registry.forget(resource.paths)
-          registry.files.remove(resource.paths)
-        }
-        finishRemoval(resource, result.exceptionOrNull())
-      }, { finishRemoval(resource, it) })
-    }
-    if (directoryReady) {
-      registry.execute({
-        try {
-          registry.release(this)
-          completion.complete(Unit)
-        } catch (error: Throwable) {
-          registry.failure(error)
-          completion.completeExceptionally(error)
-        }
-      }, { completion.completeExceptionally(it) })
-    }
+    ready.forEach(::scheduleRemoval)
+    if (directoryReady) scheduleDirectoryCleanup()
+  }
+
+  private fun scheduleRemoval(resource: Resource) {
+    registry.execute({
+      val result = runCatching {
+        registry.forget(resource.paths)
+        registry.files.remove(resource.paths)
+      }
+      finishRemoval(resource, result.exceptionOrNull())
+    }, { finishRemoval(resource, it) })
+  }
+
+  private fun scheduleDirectoryCleanup() {
+    registry.execute({
+      try {
+        registry.release(this)
+        completion.complete(Unit)
+      } catch (error: Throwable) {
+        registry.failure(error)
+        completion.completeExceptionally(error)
+      }
+    }, { completion.completeExceptionally(it) })
   }
 
   private fun finishRemoval(resource: Resource, error: Throwable?) {
-    synchronized(lock) { records.remove(resource) }
+    var directoryReady = false
+    synchronized(lock) {
+      records.remove(resource)
+      if (closed && workDrained && records.isEmpty() && !directoryCleanupScheduled) {
+        directoryCleanupScheduled = true
+        directoryReady = true
+      }
+    }
     if (error == null) resource.deleted.complete(Unit) else {
       registry.failure(error)
       resource.deleted.completeExceptionally(error)
     }
     // A failed file removal may still be recovered by final directory cleanup. Directory failure
     // leaves registration in place, is observable on close, and is retried only after process restart.
-    cleanupReady()
+    if (directoryReady) scheduleDirectoryCleanup()
   }
 }

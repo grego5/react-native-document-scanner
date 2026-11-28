@@ -76,12 +76,29 @@ internal object SourceImageLoader {
     // The coarsest sampling that still keeps the requested size.
     var sampleSize = 1
     while (encodedLongSide / (sampleSize * 2) >= longSide) sampleSize *= 2
-    val sampled = load(uriString, ceilDiv(encodedLongSide, sampleSize)).bitmap
+    val sampled = decodeUpright(header, sampleSize)
     val scale = longSide.toFloat() / maxOf(sampled.width, sampled.height)
     if (scale >= 1f) return sampled
     val width = (sampled.width * scale).roundToInt().coerceAtLeast(1)
     val height = (sampled.height * scale).roundToInt().coerceAtLeast(1)
     return Bitmap.createScaledBitmap(sampled, width, height, true).also { if (it !== sampled) sampled.recycle() }
+  }
+
+  private fun decodeUpright(header: SourceImageHeader, sampleSize: Int): Bitmap {
+    val decoded = BitmapFactory.decodeFile(
+      header.file.absolutePath,
+      BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+        inScaled = false
+      },
+    ) ?: throw IOException("Captured JPEG could not be decoded.")
+    return try {
+      applyOrientation(decoded, header.exifOrientation).also { if (it !== decoded) decoded.recycle() }
+    } catch (error: Throwable) {
+      if (!decoded.isRecycled) decoded.recycle()
+      throw error
+    }
   }
 
   /**

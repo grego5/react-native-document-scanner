@@ -91,9 +91,10 @@ internal object DocumentRenderer {
     val extension = if (config.format == DocumentImageFormat.PNG) "png" else "jpg"
     val destination = output?.image?.destination ?: File(outputDirectory, "corrected-${System.currentTimeMillis()}-${UUID.randomUUID()}.$extension")
     val temporary = output?.image?.file ?: File(outputDirectory, ".${destination.name}.tmp.$extension")
-    val thumbnail = output?.thumbnail?.destination ?: File(outputDirectory, "thumbnail-${destination.nameWithoutExtension}.jpg")
-    val thumbnailTemporary = output?.thumbnail?.file ?: File(outputDirectory, ".${thumbnail.name}.tmp.jpg")
-    requireInput(destination.extension == extension && thumbnail.extension == "jpg") {
+    val writeThumb = output == null || output.thumbnail != null
+    val thumbnail = if (writeThumb) output?.thumbnail?.destination ?: File(outputDirectory, "thumbnail-${destination.nameWithoutExtension}.jpg") else null
+    val thumbnailTemporary = if (writeThumb) output?.thumbnail?.file ?: File(outputDirectory, ".${thumbnail!!.name}.tmp.jpg") else null
+    requireInput(destination.extension == extension && (thumbnail == null || thumbnail.extension == "jpg")) {
       "Session output format does not match render options."
     }
     val sourcePoints = normalizedCorners(corners)
@@ -132,7 +133,7 @@ internal object DocumentRenderer {
             } else filtered
             check(Imgcodecs.imwrite(temporary.absolutePath, encoded, parameters)) { "Corrected image could not be encoded." }
           }
-          val thumbnailBitmap = writeThumbnail(filtered, PageThumbnails.longSide, thumbnailTemporary)
+          val thumbnailBitmap = if (writeThumb) writeThumbnail(filtered, PageThumbnails.longSide, thumbnailTemporary!!) else null
           if (config.format == DocumentImageFormat.JPEG) ExifInterface(temporary.absolutePath).apply {
             setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
             saveAttributes()
@@ -140,19 +141,21 @@ internal object DocumentRenderer {
           FileOutputStream(temporary, true).use { it.fd.sync() }
           if (output == null) {
             moveAtomically(temporary, destination)
-            moveAtomically(thumbnailTemporary, thumbnail)
+            if (writeThumb) moveAtomically(thumbnailTemporary!!, thumbnail!!)
           } else {
             output.image.commit()
-            output.thumbnail.commit()
+            output.thumbnail?.commit()
           }
 
           val outputUri = Uri.fromFile(destination).toString()
           // Cached before resolving, so a pager shows the new page and its thumbnail together.
-          PageThumbnails.put(outputUri, thumbnailBitmap, thumbnail)
+          if (thumbnailBitmap != null && thumbnail != null) {
+            PageThumbnails.put(outputUri, thumbnailBitmap, thumbnail)
+          }
           return RenderResult(
             originalUri = originalUri,
             outputUri = outputUri,
-            thumbnailUri = Uri.fromFile(thumbnail).toString(),
+            thumbnailUri = thumbnail?.let { Uri.fromFile(it).toString() } ?: "",
             width = target.width.toDouble(),
             height = target.height.toDouble(),
             validContentPolygon = target.validContentPolygon.toTypedArray(),
@@ -169,8 +172,8 @@ internal object DocumentRenderer {
       if (output == null) {
         temporary.delete()
         destination.delete()
-        thumbnailTemporary.delete()
-        thumbnail.delete()
+        thumbnailTemporary?.delete()
+        thumbnail?.delete()
       }
       throw error
     }

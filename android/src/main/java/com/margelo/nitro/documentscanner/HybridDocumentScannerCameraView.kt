@@ -230,7 +230,7 @@ open class HybridDocumentScannerCameraView(
     // A frame optical flow alone carried has no inference score; the guide keeps its latest one. Flow can carry corners
     // past the frame, which photo analysis rejects, so such an outline is not offered and the photo is detected afresh.
     trackedGuide = result.corners
-      ?.takeIf { result.status == LiveGuideStatus.TRACKING && NativeCornerGeometry.prediction(NativeCornerGeometry.coordinates(it)) }
+      ?.takeIf { result.cornersInFrame }
       ?.let { corners -> DocumentCandidate(corners, result.score ?: trackedGuide?.score ?: 0.0) }
     liveOverlay.show(result, previewView.outputTransform)
     renderStatus()
@@ -260,6 +260,15 @@ open class HybridDocumentScannerCameraView(
       }
       // Autofocus off fixes the lens: its focus is unknown only while it moves.
       val afMode = result.get(CaptureResult.CONTROL_AF_MODE)
+      val afTrigger = request.get(CaptureRequest.CONTROL_AF_TRIGGER)
+      val aeState = result.get(CaptureResult.CONTROL_AE_STATE)
+      val awbState = result.get(CaptureResult.CONTROL_AWB_STATE)
+      val rollingShutterSkewNs = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW) ?: 0L
+      val oisOn = result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)?.let {
+        it == CaptureResult.LENS_OPTICAL_STABILIZATION_MODE_ON
+      }
+      val flashState = result.get(CaptureResult.FLASH_STATE)
+      val torchFired = flashState?.let { it == CaptureResult.FLASH_STATE_FIRED }
       val manualFocus = afMode == CaptureResult.CONTROL_AF_MODE_OFF
       val lensMoving = result.get(CaptureResult.LENS_STATE) == CaptureResult.LENS_STATE_MOVING
       val focusDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
@@ -267,17 +276,19 @@ open class HybridDocumentScannerCameraView(
       val exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
       val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
       standaloneTrace?.record("camera", timestampNs,
-        "binding=$generation frame=${result.frameNumber} af=$afState trigger=${request.get(CaptureRequest.CONTROL_AF_TRIGGER)} " +
-          "mode=${result.get(CaptureResult.CONTROL_AF_MODE)} regions=${request.get(CaptureRequest.CONTROL_AF_REGIONS)?.contentToString()} " +
-          "lens=$focusDiopters moving=$lensMoving ae=${result.get(CaptureResult.CONTROL_AE_STATE)} " +
-          "awb=${result.get(CaptureResult.CONTROL_AWB_STATE)} gains=${result.get(CaptureResult.COLOR_CORRECTION_GAINS)} " +
-          "exposure=$exposureNs iso=$iso flash=${result.get(CaptureResult.FLASH_STATE)}")
+        "binding=$generation frame=${result.frameNumber} af=$afState trigger=$afTrigger " +
+          "mode=$afMode regions=${request.get(CaptureRequest.CONTROL_AF_REGIONS)?.contentToString()} " +
+          "lens=$focusDiopters moving=$lensMoving ae=$aeState " +
+          "awb=$awbState gains=${result.get(CaptureResult.COLOR_CORRECTION_GAINS)} " +
+          "exposure=$exposureNs iso=$iso flash=$flashState")
       // Debug timing: each raw AF state change, to measure how long scans take on a device.
       if (debugLoggingEnabled && afState != loggedAfState) {
         loggedAfState = afState
-        logLifecycle("af state=$afState mode=${result.get(CaptureResult.CONTROL_AF_MODE)} diopters=$focusDiopters sensorNs=$timestampNs " +
+        logLifecycle("af state=$afState mode=$afMode diopters=$focusDiopters sensorNs=$timestampNs " +
           "sharpRange=${result.get(CaptureResult.LENS_FOCUS_RANGE)} pipelineDepth=${result.get(CaptureResult.REQUEST_PIPELINE_DEPTH)}")
       }
+      val nowUptimeNs = SystemClock.uptimeMillis() * 1_000_000
+      val outOfFocus = autofocus == AutofocusState.SCAN || autofocus == AutofocusState.UNFOCUSED || manualFocus && lensMoving
       var lightTorch = false
       var darknessFlipped = false
       var whiteBalanceFlipped = false
@@ -287,30 +298,24 @@ open class HybridDocumentScannerCameraView(
         if (afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED ||
           afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED) bindingSawAfLock = true
         // Under the lock, so a retired binding's frames never reach the focus attempt.
-        focus.observeFrame(result.frameNumber, request.get(CaptureRequest.CONTROL_AF_TRIGGER),
-          result.get(CaptureResult.CONTROL_AF_MODE), afState)
+        focus.observeFrame(result.frameNumber, afTrigger, afMode, afState)
         // When autofocus last reached focus, on the sensor clock, recorded with each frame so that frame alone decides
         // whether its focus predates the page: a page that appeared later is not what it focused on.
         val focusedNow = autofocus == AutofocusState.FOCUSED || autofocus == AutofocusState.LOCKED
         if (focusedNow && autofocusState != AutofocusState.FOCUSED && autofocusState != AutofocusState.LOCKED &&
           timestampNs != null) focusReachedSensorNs = timestampNs
         exposureIsoMs = if (exposureNs != null && iso != null) exposureNs / 1e6 * iso else null
-        aeAwbStates = "${result.get(CaptureResult.CONTROL_AE_STATE) ?: "n/a"}/${result.get(CaptureResult.CONTROL_AWB_STATE) ?: "n/a"}"
-        if (torchAuto && timestampNs != null && exposureNs != null) lightTorch = torchPolicy.observe(SystemClock.uptimeMillis() * 1_000_000, exposureNs, iso)
-        if (timestampNs != null && exposureNs != null) darknessFlipped = darkScene.observe(SystemClock.uptimeMillis() * 1_000_000, exposureNs, iso)
-        whiteBalanceFlipped = whiteBalance.observe(SystemClock.uptimeMillis() * 1_000_000,
-          result.get(CaptureResult.CONTROL_AE_STATE), result.get(CaptureResult.CONTROL_AWB_STATE))
+        latestAeState = aeState
+        latestAwbState = awbState
+        if (torchAuto && timestampNs != null && exposureNs != null) lightTorch = torchPolicy.observe(nowUptimeNs, exposureNs, iso)
+        if (timestampNs != null && exposureNs != null) darknessFlipped = darkScene.observe(nowUptimeNs, exposureNs, iso)
+        whiteBalanceFlipped = whiteBalance.observe(nowUptimeNs, aeState, awbState)
         if (timestampNs != null && exposureNs != null) liveDetector.frames.add(timestampNs, CameraFrameState(
-          exposureNs, result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW) ?: 0L,
-          autofocus == AutofocusState.SCAN || autofocus == AutofocusState.UNFOCUSED || manualFocus && lensMoving, afState,
-          result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)?.let {
-            it == CaptureResult.LENS_OPTICAL_STABILIZATION_MODE_ON
-          },
-          focusDiopters,
+          exposureNs, rollingShutterSkewNs, outOfFocus, afState, oisOn, focusDiopters,
           focusReachedSensorNs = focusReachedSensorNs,
-          aeState = result.get(CaptureResult.CONTROL_AE_STATE),
-          awbState = result.get(CaptureResult.CONTROL_AWB_STATE),
-          torchFired = result.get(CaptureResult.FLASH_STATE)?.let { it == CaptureResult.FLASH_STATE_FIRED },
+          aeState = aeState,
+          awbState = awbState,
+          torchFired = torchFired,
           lensMoving = lensMoving,
           afMode = afMode,
         ))
@@ -435,7 +440,14 @@ open class HybridDocumentScannerCameraView(
   /** Latest exposure time (ms) times ISO, for the stats strip. */
   @Volatile private var exposureIsoMs: Double? = null
   /** Latest raw CONTROL_AE_STATE/CONTROL_AWB_STATE, for the stats strip: zero shutter lag needs both converged (2). */
-  @Volatile private var aeAwbStates = "n/a"
+  @Volatile private var latestAeState: Int? = null
+  @Volatile private var latestAwbState: Int? = null
+  private val aeAwbStates: String
+    get() {
+      val ae = latestAeState
+      val awb = latestAwbState
+      return if (ae == null && awb == null) "n/a" else "${ae ?: "n/a"}/${awb ?: "n/a"}"
+    }
   /** Main thread: torch and boost commands and their evidence, and `zsl`'s light fallback. A refused boost may leave a
    * dark scene unlit, so it re-evaluates the bound mode. */
   private val light = CameraLightController(ContextCompat.getMainExecutor(themedContext),
@@ -456,7 +468,11 @@ open class HybridDocumentScannerCameraView(
   private val focusAim = FocusAim()
   /** Main thread: the camera image's width and height as fractions of the preview view's, which letterboxes it; focus
    * box sizes are fractions of the image. */
-  private var previewImageScale = floatArrayOf(1f, 1f)
+  private val previewImageScale = floatArrayOf(1f, 1f)
+  private val focusPointsScratch = FloatArray(16)
+  private val focusBoxScratch = FloatArray(3)
+  private var statsStripLaidOutWidth = -1
+  private var statsStripLaidOutHeight = -1
   /** Main thread: the camera's steadiness by the capture's motion rule without its blur check, read from analysis frames
    * from [steadinessCursor] on; the print spot and `focusLock` wait for it. A defocused, mostly blank frame often has no
    * blur reading or a high one, so the blur check would hold back the very lock that makes the frame sharp. */
@@ -603,7 +619,7 @@ open class HybridDocumentScannerCameraView(
   private fun captureCurrent(capture: GatedCapture): Boolean = synchronized(this) {
     capture.generation == sessionGeneration &&
       (requestedSession as? HybridScanSession)?.state === capture.source.session &&
-      !capture.source.session.snapshot().closed
+      !capture.source.session.isClosed
   }
   override var onCaptureStage: ((stage: CaptureStage, waitReason: CaptureWaitReason?) -> Unit)? = null
 
@@ -972,7 +988,7 @@ open class HybridDocumentScannerCameraView(
     val promise = capture.promise
     if (!isPending(promise)) return
     if (!captureCurrent(capture)) {
-      rejectPromise(promise, ScannerException(if (capture.source.session.snapshot().closed) ScannerErrorCode.PROCESSOR_DISPOSED else ScannerErrorCode.PROCESSOR_SUPERSEDED))
+      rejectPromise(promise, ScannerException(if (capture.source.session.isClosed) ScannerErrorCode.PROCESSOR_DISPOSED else ScannerErrorCode.PROCESSOR_SUPERSEDED))
       return
     }
     if (!modelReady && !capture.registered) {
@@ -1480,7 +1496,7 @@ open class HybridDocumentScannerCameraView(
     // The dot follows the print every frame while continuous autofocus or the page lock focuses there.
     val owner = focus.snapshot.owner
     if (owner == FocusOwner.PAGE || owner == null) {
-      focusBoxOverlay.show(floatArrayOf(aim[0], aim[1], aim[2] * previewImageScale[0], aim[2] * previewImageScale[1]), false)
+      focusBoxOverlay.show(aim[0], aim[1], true)
     }
     if (focusAim.observe(aim[0], aim[1], aim[2])) aimContinuousFocus()
   }
@@ -1524,7 +1540,7 @@ open class HybridDocumentScannerCameraView(
   /** Main thread: a scan's metering point at preview fractions ([x], [y]) with side [size], a fraction of the camera
    * image; the debug overlay shows it as the region that now holds focus. */
   private fun scanPoint(x: Float, y: Float, size: Float): MeteringPoint {
-    focusBoxOverlay.show(floatArrayOf(x, y, size * previewImageScale[0], size * previewImageScale[1]), false)
+    focusBoxOverlay.show(x, y, true)
     return previewView.meteringPointFactory.createPoint(x * previewView.width, y * previewView.height, size)
   }
 
@@ -1539,22 +1555,45 @@ open class HybridDocumentScannerCameraView(
     val width = previewView.width.toFloat()
     val height = previewView.height.toFloat()
     if (width == 0f || height == 0f) return null
-    val outline = listOf(corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft)
-    val centreX = outline.sumOf { it.x } / 4
-    val centreY = outline.sumOf { it.y } / 4
-    val target = printSpot?.let { pagePoint(corners, it.x, it.y) } ?: DocumentPoint(centreX, centreY)
-    val points = floatArrayOf(
-      (target.x * hint.width).toFloat(), (target.y * hint.height).toFloat(),
-      (centreX * hint.width).toFloat(), (centreY * hint.height).toFloat(),
-    ) + outline.flatMap { listOf((it.x * hint.width).toFloat(), (it.y * hint.height).toFloat()) } +
-      floatArrayOf(0f, 0f, hint.width.toFloat(), hint.height.toFloat())
+    val tl = corners.topLeft
+    val tr = corners.topRight
+    val br = corners.bottomRight
+    val bl = corners.bottomLeft
+    val centreX = (tl.x + tr.x + br.x + bl.x) / 4
+    val centreY = (tl.y + tr.y + br.y + bl.y) / 4
+    val target = printSpot?.let { pagePoint(corners, it.x, it.y) }
+    val targetX = target?.x ?: centreX
+    val targetY = target?.y ?: centreY
+    val hw = hint.width.toFloat()
+    val hh = hint.height.toFloat()
+    val points = focusPointsScratch
+    points[0] = (targetX * hw).toFloat()
+    points[1] = (targetY * hh).toFloat()
+    points[2] = (centreX * hw).toFloat()
+    points[3] = (centreY * hh).toFloat()
+    points[4] = (tl.x * hw).toFloat()
+    points[5] = (tl.y * hh).toFloat()
+    points[6] = (tr.x * hw).toFloat()
+    points[7] = (tr.y * hh).toFloat()
+    points[8] = (br.x * hw).toFloat()
+    points[9] = (br.y * hh).toFloat()
+    points[10] = (bl.x * hw).toFloat()
+    points[11] = (bl.y * hh).toFloat()
+    points[12] = 0f
+    points[13] = 0f
+    points[14] = hw
+    points[15] = hh
     try { CoordinateTransform(hint.source, transform).mapPoints(points) } catch (_: IllegalArgumentException) { return null }
-    if (!points.all(Float::isFinite) || points[0] !in 0f..width || points[1] !in 0f..height) return null
+    for (index in points.indices) {
+      if (!points[index].isFinite()) return null
+    }
+    if (points[0] !in 0f..width || points[1] !in 0f..height) return null
     for (index in points.indices) points[index] /= if (index % 2 == 0) width else height
     // The analysis frame shares the preview's viewport, so its corners give the camera image within the view.
-    previewImageScale = floatArrayOf(abs(points[14] - points[12]), abs(points[15] - points[13]))
-    return fitInside(points.copyOfRange(4, 12), points[0], points[1], points[2], points[3], FocusAim.AREA,
-      previewImageScale[0], previewImageScale[1])
+    previewImageScale[0] = abs(points[14] - points[12])
+    previewImageScale[1] = abs(points[15] - points[13])
+    return fitInside(points, points[0], points[1], points[2], points[3], FocusAim.AREA,
+      previewImageScale[0], previewImageScale[1], outlineOffset = 4, outlineCorners = 4, out = focusBoxScratch)
   }
 
   private fun startCamera() {
@@ -1882,33 +1921,34 @@ open class HybridDocumentScannerCameraView(
       else -> missing
     }
     val torch = if (torchIsLit) "on" else if (props.torch == TorchMode.AUTO) "auto (idle)" else "off"
-    val entries = listOf(
-      "Camera: ${emittedCameraState?.name?.lowercase() ?: "suspended"}",
-      "AF: ${emittedAutofocus?.name?.lowercase() ?: "inactive"}",
-      "Page: ${documentState.name.lowercase()}",
-      "Score: ${number(latestModelScore, "%.4f")}",
-      "Frame: $frame",
-      "Runs/s: ${number(stats?.rateHz)}",
-      "Prep: ${ms(stats?.preprocessingMs)}",
-      "Model: ${ms(stats?.inferenceMs)}",
-      "Analysis: ${ms(stats?.analysisMs)}",
-      "Frame age: ${ms(stats?.cameraToAnalysisMs)}",
-      "Pacing: ${pacing(stats?.adaptiveStatus)}",
-      "Wake: ${pacing(stats?.adaptiveReset)}",
-      "Checks: ${ms(stats?.checksMsPerFrame)}",
-      "Gated: ${stats?.gatedFrames ?: missing}",
-      "Mode: $capture",
-      "Torch: $torch",
-      "Boost: ${lowLightBoostLabel()}",
-      "Exp x ISO: ${number(exposureIsoMs, "%.0f")}",
-      "AE / AWB: ${if (stats == null) missing else aeAwbStates}",
-      "Peak blur: ${stats?.peakBlurPercent?.let { "${number(it, "%.2f")}%" } ?: missing}",
-      "No meta: ${stats?.unmatchedFrames ?: missing}",
-    )
-    for ((cell, entry) in statsCells.zip(entries)) {
-      if (cell.text != entry) cell.text = entry
+    fun setCell(index: Int, text: String) {
+      val cell = statsCells[index]
+      if (cell.text != text) cell.text = text
     }
-    layoutStatsStrip()
+    setCell(0, "Camera: ${emittedCameraState?.name?.lowercase() ?: "suspended"}")
+    setCell(1, "AF: ${emittedAutofocus?.name?.lowercase() ?: "inactive"}")
+    setCell(2, "Page: ${documentState.name.lowercase()}")
+    setCell(3, "Score: ${number(latestModelScore, "%.4f")}")
+    setCell(4, "Frame: $frame")
+    setCell(5, "Runs/s: ${number(stats?.rateHz)}")
+    setCell(6, "Prep: ${ms(stats?.preprocessingMs)}")
+    setCell(7, "Model: ${ms(stats?.inferenceMs)}")
+    setCell(8, "Analysis: ${ms(stats?.analysisMs)}")
+    setCell(9, "Frame age: ${ms(stats?.cameraToAnalysisMs)}")
+    setCell(10, "Pacing: ${pacing(stats?.adaptiveStatus)}")
+    setCell(11, "Wake: ${pacing(stats?.adaptiveReset)}")
+    setCell(12, "Checks: ${ms(stats?.checksMsPerFrame)}")
+    setCell(13, "Gated: ${stats?.gatedFrames ?: missing}")
+    setCell(14, "Mode: $capture")
+    setCell(15, "Torch: $torch")
+    setCell(16, "Boost: ${lowLightBoostLabel()}")
+    setCell(17, "Exp x ISO: ${number(exposureIsoMs, "%.0f")}")
+    setCell(18, "AE / AWB: ${if (stats == null) missing else aeAwbStates}")
+    setCell(19, "Peak blur: ${stats?.peakBlurPercent?.let { "${number(it, "%.2f")}%" } ?: missing}")
+    setCell(20, "No meta: ${stats?.unmatchedFrames ?: missing}")
+    if (statsStripLaidOutWidth != container.width || statsStripLaidOutHeight != container.height) {
+      layoutStatsStrip()
+    }
   }
 
   private fun statsStripHeight(): Int =
@@ -1920,6 +1960,8 @@ open class HybridDocumentScannerCameraView(
     if (!props.showStats || container.width <= 0) return
     val width = container.width
     val height = statsStripHeight()
+    statsStripLaidOutWidth = width
+    statsStripLaidOutHeight = container.height
     statsScroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
       View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
     statsScroll.layout(0, 0, width, height)
@@ -2046,7 +2088,7 @@ open class HybridDocumentScannerCameraView(
     if (disposed) return
     val owner = (requestedSession as? HybridScanSession)?.state
     val capture = captureAdmission.current
-    val available = props.active && modelReady && owner != null && !owner.snapshot().closed &&
+    val available = props.active && modelReady && owner != null && !owner.isClosed &&
       container.isAttachedToWindow && readPermissionStatus() == CameraPermissionStatus.GRANTED &&
       imageCapture != null && previewView.previewStreamState.value == PreviewView.StreamState.STREAMING &&
       (capture == null || captureCurrent(capture))
@@ -2362,7 +2404,7 @@ open class HybridDocumentScannerCameraView(
     val session = (requestedSession as? HybridScanSession)?.state ?: return
     val id = focusCameraId ?: return
     if (!scannerLensOn || !hasSingleShotAutofocus || depthOfField == null ||
-      session === seedFailedFor || session.snapshot().closed) return
+      session === seedFailedFor || session.isClosed) return
     val remembered = session.focusSeed(id)
     val distance = startupFocusDistance(characteristics, remembered ?: INITIAL_FOCUS_SEED) ?: return
     val seed = StartupFocus(camera, session, distance, requireNotNull(depthOfField).toleranceDiopters)

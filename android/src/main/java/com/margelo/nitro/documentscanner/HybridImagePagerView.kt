@@ -12,6 +12,7 @@ open class HybridImagePagerView(
   private var previousInput: List<String>? = null
   private var unsubscribe: (() -> Unit)? = null
   private var displayedPageIds: List<String> = emptyList()
+  private var displayedPageIdSet: HashSet<String> = HashSet()
   private val pager = ImagePagerView(
     themedContext,
     onPageSettled = { index -> displayedPageIds.getOrNull(index)?.let { onPageChange?.invoke(it) } },
@@ -40,24 +41,25 @@ open class HybridImagePagerView(
       boundState = state
       previousInput = null
       previousSelection = null
-      unsubscribe = state?.takeUnless { it.snapshot().closed }?.observe { change ->
+      unsubscribe = state?.takeUnless { it.isClosed }?.observe { change ->
         if (change.closed || change.pageIds != null || change.removedPageIds.isNotEmpty() ||
-          change.updatedPages.keys.any { it !in displayedPageIds }) refreshPages()
+          change.updatedPages.keys.any { it !in displayedPageIdSet }) refreshPages()
       }?.unsubscribe
     }
     val input = pageIds?.toList()
     try {
-      if (input != null && input != previousInput && state?.snapshot()?.closed == false) {
+      if (input != null && input != previousInput && state?.isClosed == false) {
         state.setPageOrder(input)
       }
       previousInput = input
-      if (selectedPageId != previousSelection && selectedPageId.isNotEmpty() && state?.snapshot()?.closed == false) {
+      if (selectedPageId != previousSelection && selectedPageId.isNotEmpty() && state?.isClosed == false) {
         requireInput(state.hasPage(selectedPageId)) { "Selected page must belong to the session." }
       }
       previousSelection = selectedPageId
       refreshPages()
     } catch (error: Throwable) {
       displayedPageIds = emptyList()
+      displayedPageIdSet = HashSet()
       pager.setPages(emptyList(), null)
       onError?.invoke(scannerFailure(error, ScannerErrorCode.INPUT_INVALID))
     }
@@ -68,10 +70,12 @@ open class HybridImagePagerView(
     val snapshot = state?.snapshot()
     if (snapshot == null || snapshot.closed) {
       displayedPageIds = emptyList()
+      displayedPageIdSet = HashSet()
       pager.setPages(emptyList(), null)
       return
     }
     displayedPageIds = snapshot.pageIds.asList()
+    displayedPageIdSet = HashSet(displayedPageIds)
     pager.setPages(displayedPageIds, state)
     val selected = displayedPageIds.indexOf(selectedPageId)
     if (selected >= 0) pager.show(selected)

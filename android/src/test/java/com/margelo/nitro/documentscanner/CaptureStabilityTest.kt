@@ -158,6 +158,22 @@ class CaptureStabilityTest {
     assertEquals("shape", CaptureStability.drift(page, keystoned))
   }
 
+  @Test
+  fun cachedReferenceUpdatesCleanlyAcrossResetsAndNewSequences() {
+    val stability = CaptureStability()
+    val firstPage = rect(.1, .1, .5, .5)
+    val shiftedPage = rect(.4, .4, .8, .8)
+    assertFalse(stability.observe(frame(1, guide = firstPage), requireDocument = true, BLUR_LIMIT))
+    assertFalse(stability.observe(frame(2, guide = firstPage), requireDocument = true, BLUR_LIMIT))
+    assertEquals(2, stability.count)
+    // Jump to a different page: breaks sequence and caches the new reference.
+    assertFalse(stability.observe(frame(3, guide = shiftedPage), requireDocument = true, BLUR_LIMIT))
+    assertEquals(StabilityBreak.DOCUMENT_MOVED, stability.lastBreak)
+    assertEquals(1, stability.count)
+    for (i in 4..6) stability.observe(frame(i, guide = shiftedPage), requireDocument = true, BLUR_LIMIT)
+    assertTrue(stability.stable)
+  }
+
   private fun frame(
     index: Int, drift: Double? = .005, status: FlowMotionStatus = FlowMotionStatus.MEASURED, flowLost: Int = 0,
     blur: Double? = .001, flowSpeed: Double = .01, guide: DocumentCorners? = page, result: Boolean = true,

@@ -851,4 +851,29 @@ class ScanSessionStateTest {
       queued.close()
     }
   }
+
+  @Test fun duplicateExportPageIdsRenderOncePreserveOrderAndKeepFilePinned() {
+    assertFalse(state.isClosed)
+    val initialVersion = state.snapshot().sourceVersion
+    val pageId = "dup"
+    admit(id = pageId)
+    // Export duplicate IDs before the background render finishes: exportSnapshot renders once and returns 2 entries.
+    val export = state.exportSnapshot(listOf(pageId, pageId))
+    drain()
+    try {
+      val renderedBefore = rendered.size
+      val exportedFiles = export.files()
+      assertEquals(2, exportedFiles.size)
+      assertEquals(exportedFiles[0], exportedFiles[1])
+      assertTrue(exportedFiles[0] in files.existing)
+      // At most one additional render (0 if reused from live cache, 1 if rendered fresh).
+      assertTrue(rendered.size - renderedBefore <= 1)
+    } finally {
+      export.close()
+    }
+    assertFalse(state.isClosed)
+    assertTrue(state.snapshot().sourceVersion >= initialVersion)
+    state.close()
+    assertTrue(state.isClosed)
+  }
 }

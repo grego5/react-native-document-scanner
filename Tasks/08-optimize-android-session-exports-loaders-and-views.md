@@ -2,7 +2,7 @@
 
 [Back to task index](../TASKS.md)
 
-Status: Planned
+Status: Completed (Android JVM verified; device instrumentation tests pending)
 Complexity: Medium
 Dependencies: [02](02-consolidate-document-filter-passes-and-kernels.md)
 

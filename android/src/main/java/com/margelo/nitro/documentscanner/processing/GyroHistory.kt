@@ -28,9 +28,9 @@ internal class GyroHistory(private val capacity: Int = 512) {
    * Each rate holds until the next sample and the newest for at most [MAX_EXTRAPOLATION_NS]. Null when samples
    * do not cover the span.
    */
-  @Synchronized fun rotation(fromNs: Long, toNs: Long): DoubleArray? = query(fromNs, toNs, 0)
+  fun rotation(fromNs: Long, toNs: Long): DoubleArray? = query(fromNs, toNs, 0)
 
-  @Synchronized fun peakRate(fromNs: Long, toNs: Long): Double? = query(fromNs, toNs, 1)?.first()
+  fun peakRate(fromNs: Long, toNs: Long): Double? = query(fromNs, toNs, 1)?.first()
 
   /** How far the device turned from [fromNs] to [toNs], in radians: the angle of [rotation], so a tremor that turns
    * back and forth within the span nets little. Null when samples do not cover the span. */
@@ -41,8 +41,29 @@ internal class GyroHistory(private val capacity: Int = 512) {
   @Synchronized fun covers(fromNs: Long, toNs: Long): Boolean =
     count > 0 && times[index(0)] <= fromNs + MAX_EXTRAPOLATION_NS && times[index(count - 1)] >= toNs - MAX_EXTRAPOLATION_NS
 
-  @Synchronized fun blur(fromNs: Long, toNs: Long, exposureNs: Long, optics: LiveCameraOptics): Double? =
+  fun blur(fromNs: Long, toNs: Long, exposureNs: Long, optics: LiveCameraOptics): Double? =
     query(fromNs, toNs, 2, optics.focalLengthPx, optics.activeWidth, exposureNs)?.first()
+
+  private class Slice(val times: LongArray, val rates: DoubleArray)
+
+  @Synchronized private fun copySlice(fromNs: Long, toNs: Long): Slice {
+    val first = (lastAtOrBefore(minOf(fromNs, toNs))).coerceAtLeast(0)
+    val last = (lastAtOrBefore(maxOf(fromNs, toNs)) + 1).coerceAtMost(count - 1)
+    val size = (last - first + 1).coerceAtLeast(0)
+    if (size == 0) return EMPTY_SLICE
+    val startPhys = index(first)
+    val firstChunk = minOf(size, capacity - startPhys)
+    val timestamps = LongArray(size)
+    val snapshot = DoubleArray(size * 3)
+    System.arraycopy(times, startPhys, timestamps, 0, firstChunk)
+    System.arraycopy(rates, startPhys * 3, snapshot, 0, firstChunk * 3)
+    val remaining = size - firstChunk
+    if (remaining > 0) {
+      System.arraycopy(times, 0, timestamps, firstChunk, remaining)
+      System.arraycopy(rates, 0, snapshot, firstChunk * 3, remaining * 3)
+    }
+    return Slice(timestamps, snapshot)
+  }
 
   /**
    * Only the samples a span reads cross to native: the last at or before its start, which holds its rate into it, through
@@ -51,19 +72,9 @@ internal class GyroHistory(private val capacity: Int = 512) {
    */
   private fun query(fromNs: Long, toNs: Long, operation: Int, focal: Double = 1.0, width: Int = 1,
     exposureNs: Long = 0): DoubleArray? {
-    val first = (lastAtOrBefore(minOf(fromNs, toNs))).coerceAtLeast(0)
-    val last = (lastAtOrBefore(maxOf(fromNs, toNs)) + 1).coerceAtMost(count - 1)
-    val size = (last - first + 1).coerceAtLeast(0)
-    val timestamps = LongArray(size) { times[index(first + it)] }
-    val snapshot = DoubleArray(size * 3)
-    for (i in 0 until size) {
-      val at = index(first + i) * 3
-      snapshot[i * 3] = rates[at]
-      snapshot[i * 3 + 1] = rates[at + 1]
-      snapshot[i * 3 + 2] = rates[at + 2]
-    }
+    val slice = copySlice(fromNs, toNs)
     // These methods take the history's sensor clock. Camera callers are enabled only for REALTIME timestamps.
-    return NativeMotion.gyroNative(timestamps, snapshot, fromNs, toNs, longArrayOf(0L), operation, focal, width, exposureNs)
+    return NativeMotion.gyroNative(slice.times, slice.rates, fromNs, toNs, ZERO_CORRELATION, operation, focal, width, exposureNs)
   }
 
   private fun index(i: Int): Int = (next - count + i + capacity) % capacity
@@ -82,5 +93,7 @@ internal class GyroHistory(private val capacity: Int = 512) {
 
   companion object {
     const val MAX_EXTRAPOLATION_NS = 50_000_000L
+    private val ZERO_CORRELATION = longArrayOf(0L)
+    private val EMPTY_SLICE = Slice(LongArray(0), DoubleArray(0))
   }
 }

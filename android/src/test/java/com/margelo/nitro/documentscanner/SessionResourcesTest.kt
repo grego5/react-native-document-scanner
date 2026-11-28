@@ -173,7 +173,7 @@ class SessionResourcesTest {
         try {
           files.existing.add(it.image.file)
           it.image.commit()
-          it.thumbnail.commit() // Missing staged thumbnail.
+          it.thumbnail!!.commit() // Missing staged thumbnail.
         } catch (error: Throwable) {
           it.discard()
           throw error
@@ -181,7 +181,7 @@ class SessionResourcesTest {
       }
     }
     finish(output.image.resource.deleted)
-    finish(output.thumbnail.resource.deleted)
+    finish(output.thumbnail!!.resource.deleted)
     assertTrue(files.existing.isEmpty())
     finish(session.close())
   }
@@ -284,6 +284,28 @@ class SessionResourcesTest {
     assertThrows(IOException::class.java) { registry.open(cache) }
     assertEquals(1, files.directories.size)
     cleanup.drain()
+    assertTrue(files.directories.isEmpty())
+  }
+
+  @Test fun singleResourceCleanupRetiresOnFinalUnpinAndCompletesClose() {
+    val session = registry.open(cache)
+    val a = publish(session)
+    val b = publish(session)
+    val leaseA1 = session.lease(a)
+    val leaseA2 = session.lease(a)
+    val removedA = session.remove(a)
+    cleanup.drain()
+    assertFalse(removedA.isDone)
+    assertTrue(a.paths.destination in files.existing)
+    leaseA1.close()
+    cleanup.drain()
+    assertFalse(removedA.isDone)
+    leaseA2.close()
+    finish(removedA)
+    assertFalse(a.paths.destination in files.existing)
+    assertTrue(b.paths.destination in files.existing)
+    finish(session.close())
+    assertFalse(b.paths.destination in files.existing)
     assertTrue(files.directories.isEmpty())
   }
 }

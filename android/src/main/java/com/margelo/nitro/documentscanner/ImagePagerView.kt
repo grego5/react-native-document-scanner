@@ -121,6 +121,7 @@ internal class ImagePagerView(
     dropped = true
     // Parent traversals can still arrive while react-native-screens retains transitioning children.
     suppressLayout(true)
+    relayoutPending = false
     removeCallbacks(relayout)
     stopScroll()
     for (index in 0 until childCount) (getChildViewHolder(getChildAt(index)) as PageHolder).loader.clear()
@@ -128,8 +129,12 @@ internal class ImagePagerView(
     pageIds = emptyList()
   }
 
+  private var relayoutPending = false
+
   // React Native lays out its views itself and drops native layout requests, so the pages are laid out here.
   private val relayout = Runnable {
+    relayoutPending = false
+    if (dropped) return@Runnable
     measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
     layout(left, top, right, bottom)
   }
@@ -137,7 +142,10 @@ internal class ImagePagerView(
   override fun requestLayout() {
     super.requestLayout()
     @Suppress("SENSELESS_COMPARISON") // Called by the superclass constructor, before the field is set.
-    if (relayout != null && !dropped) post(relayout)
+    if (relayout != null && !dropped && !relayoutPending) {
+      relayoutPending = true
+      post(relayout)
+    }
   }
 
   private inner class PageHolder(val image: ImageViewerView) : ViewHolder(image) {

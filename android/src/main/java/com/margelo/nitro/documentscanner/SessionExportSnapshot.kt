@@ -9,6 +9,7 @@ internal class SessionExportSnapshot(
   val pages: List<Page>,
   private val resources: SessionResources,
   private val actions: ScanSessionState.Actions,
+  private val leaseCached: (String, ScanPage.RenderKey) -> SessionResources.Lease? = { _, _ -> null },
 ) : AutoCloseable {
   class Page(
     val id: String,
@@ -39,17 +40,29 @@ internal class SessionExportSnapshot(
     }
   }
 
-  fun files(): List<File> = pages.map { page ->
-    page.image?.file ?: run {
-      val key = page.key()
-      val artifact = try { actions.renderSnapshot(page.source, key) }
-      catch (error: Throwable) { throw (error as? ScannerException ?: ScannerException(ScannerErrorCode.RENDER_FAILED, error)) }
-      try {
-        page.image = resources.lease(artifact.image)
-        requireNotNull(page.image).file
-      } finally {
-        resources.remove(artifact.image)
-        resources.remove(artifact.thumbnail)
+  fun files(): List<File> {
+    val rendered = HashMap<Pair<String, ScanPage.RenderKey>, SessionResources.Lease>(pages.size)
+    return pages.map { page ->
+      page.image?.file ?: run {
+        val key = page.key()
+        val cacheKey = page.source.resource.id to key
+        rendered[cacheKey]?.let { return@run it.file }
+        leaseCached(page.id, key)?.let { cachedLease ->
+          page.image = cachedLease
+          rendered[cacheKey] = cachedLease
+          return@run cachedLease.file
+        }
+        val artifact = try { actions.renderSnapshot(page.source, key) }
+        catch (error: Throwable) { throw (error as? ScannerException ?: ScannerException(ScannerErrorCode.RENDER_FAILED, error)) }
+        try {
+          val lease = resources.lease(artifact.image)
+          page.image = lease
+          rendered[cacheKey] = lease
+          lease.file
+        } finally {
+          resources.remove(artifact.image)
+          artifact.thumbnail?.let { resources.remove(it) }
+        }
       }
     }
   }

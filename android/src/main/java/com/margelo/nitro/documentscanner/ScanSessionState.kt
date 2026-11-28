@@ -103,6 +103,19 @@ internal class ScanSessionState(
     }
   }
 
+  val isClosed: Boolean get() = synchronized(lock) { closed }
+
+  fun pageCorners(id: String): DocumentCorners? = synchronized(lock) { if (closed) null else pages[id]?.corners }
+
+  fun automaticCorners(id: String): DocumentCorners? =
+    synchronized(lock) { if (closed) null else pages[id]?.analysis?.candidate?.corners }
+
+  private fun leaseCachedImage(id: String, key: ScanPage.RenderKey): SessionResources.Lease? = synchronized(lock) {
+    if (closed) null else pages[id]?.cache?.get(key)?.let { artifact ->
+      runCatching { resources.lease(artifact.image) }.getOrNull()
+    }
+  }
+
   fun hasPage(id: String): Boolean = synchronized(lock) { !closed && pages.containsKey(id) }
 
   fun snapshot(): ScanSessionSnapshot = synchronized(lock) { events.latest }
@@ -413,7 +426,7 @@ internal class ScanSessionState(
 
   private fun retire(artifact: ScanPage.Artifact) {
     resources.remove(artifact.image)
-    resources.remove(artifact.thumbnail)
+    artifact.thumbnail?.let { resources.remove(it) }
   }
 
   fun setPageOrder(ids: List<String>) = transition {
@@ -458,7 +471,7 @@ internal class ScanSessionState(
           entries.add(entry)
         } catch (error: Throwable) { source.close(); throw error }
       }
-      SessionExportSnapshot(entries, resources, actions)
+      SessionExportSnapshot(entries, resources, actions, ::leaseCachedImage)
     } catch (error: Throwable) { entries.forEach { it.close() }; throw error }
   }
 

@@ -30,16 +30,19 @@ internal class SessionPageProcessing(
     PhotoAnalysis.analyze(Uri.fromFile(source.file).toString(), liveCorners, lease, selected)
   }
 
-  override fun renderSnapshot(source: SessionResources.Lease, key: ScanPage.RenderKey): ScanPage.Artifact {
-    val extension = if (DocumentRenderer.outputFormat(key.options) == DocumentImageFormat.PNG) "png" else "jpg"
-    val destination = resources.renderDestination(extension)
-    val rendered = FastCores.run { DocumentRenderer.render(source, key.corners, key.options, destination) }
-    return ScanPage.Artifact(destination.image.resource, destination.thumbnail.resource,
-      rendered.width, rendered.height, rendered.validContentPolygon.toList())
-  }
+  override fun renderSnapshot(source: SessionResources.Lease, key: ScanPage.RenderKey): ScanPage.Artifact =
+    renderLeased(source, key, includeThumbnail = false)
 
   override fun render(original: SessionResources.Resource, key: ScanPage.RenderKey): ScanPage.Artifact =
-    resources.lease(original).use { source -> renderSnapshot(source, key) }
+    resources.lease(original).use { source -> renderLeased(source, key, includeThumbnail = true) }
+
+  private fun renderLeased(source: SessionResources.Lease, key: ScanPage.RenderKey, includeThumbnail: Boolean): ScanPage.Artifact {
+    val extension = if (DocumentRenderer.outputFormat(key.options) == DocumentImageFormat.PNG) "png" else "jpg"
+    val destination = resources.renderDestination(extension, includeThumbnail)
+    val rendered = FastCores.run { DocumentRenderer.render(source, key.corners, key.options, destination) }
+    return ScanPage.Artifact(destination.image.resource, destination.thumbnail?.resource,
+      rendered.width, rendered.height, rendered.validContentPolygon.toList())
+  }
 
   override fun close() {
     model?.close()

@@ -42,7 +42,7 @@ internal class SessionCapture private constructor(
   companion object {
     /** Freezes the camera's model at reservation and reserves the original and frame outputs. */
     fun reserve(session: ScanSessionState, options: DocumentRenderOptions?): SessionCapture {
-      if (session.snapshot().closed) throw ScannerException(ScannerErrorCode.PROCESSOR_DISPOSED)
+      if (session.isClosed) throw ScannerException(ScannerErrorCode.PROCESSOR_DISPOSED)
       val effective = DocumentRenderer.effectiveOptions(options)
       val original = session.resources.output(SessionResources.Kind.ORIGINAL)
       try {

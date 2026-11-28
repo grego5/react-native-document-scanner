@@ -27,9 +27,11 @@ internal class AccelerationHistory(private val capacity: Int = 256) {
   @Synchronized fun peak(fromNs: Long, toNs: Long): Double? {
     if (count == 0 || times[index(0)] > fromNs + GAP_NS || times[index(count - 1)] < toNs - GAP_NS) return null
     var peak = 0.0
-    for (i in 0 until count) {
-      val time = times[index(i)]
-      if (time in fromNs..toNs) peak = maxOf(peak, magnitudes[index(i)])
+    for (i in count - 1 downTo 0) {
+      val at = index(i)
+      val time = times[at]
+      if (time < fromNs) break
+      if (time <= toNs) peak = maxOf(peak, magnitudes[at])
     }
     return peak
   }

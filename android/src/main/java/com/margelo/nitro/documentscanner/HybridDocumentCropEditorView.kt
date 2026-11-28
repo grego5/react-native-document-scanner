@@ -70,7 +70,7 @@ open class HybridDocumentCropEditorView(
       source?.close(); source = null
       boundState = state; boundId = pageId
       reportedPreset = null
-      state?.snapshot()?.pages?.get(pageId)?.corners?.let { editor.replaceCorners(NativeCornerGeometry.coordinates(it)) }
+      state?.pageCorners(pageId)?.let { editor.replaceCorners(NativeCornerGeometry.coordinates(it)) }
       loadGeneration++; filterGeneration++
       loadedUri = null; photo = null; editor.bitmap = null
       binding = state?.let { owner ->
@@ -153,7 +153,7 @@ open class HybridDocumentCropEditorView(
 
   /** The analysis candidate, as the editor draws it: its bounding rectangle for a rectangle crop. */
   private fun automaticCrop(): DoubleArray? =
-    boundState?.snapshot()?.pages?.get(boundId)?.analysis?.candidate?.corners?.let { candidate ->
+    boundId?.let { boundState?.automaticCorners(it) }?.let { candidate ->
       NativeCornerGeometry.coordinates(candidate).let { if (editor.rectangle) CropCornerEditing.boundingRectangle(it) else it }
     }
 

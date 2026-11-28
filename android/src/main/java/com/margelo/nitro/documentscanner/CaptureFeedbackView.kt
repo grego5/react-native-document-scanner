@@ -119,10 +119,12 @@ internal class CaptureFeedbackView(context: Context, private val guide: LiveGuid
     }
   }
 
+  private val pointsScratch = FloatArray(8)
+
   /** The outline to draw around, clockwise from its top-left corner; false when there is nothing to draw around. */
   private fun updateShape(): Boolean {
     shape.reset()
-    val points = heldPoints ?: if (guide.hasOutline) guide.drawnPoints else null
+    val points = heldPoints ?: if (guide.copyDrawnPoints(pointsScratch)) pointsScratch else null
     if (points != null) {
       shape.moveTo(points[0], points[1])
       for (index in 1..3) shape.lineTo(points[index * 2], points[index * 2 + 1])

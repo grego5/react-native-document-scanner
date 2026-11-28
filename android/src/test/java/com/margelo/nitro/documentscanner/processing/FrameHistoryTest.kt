@@ -34,6 +34,13 @@ class FrameHistoryTest {
     val cursor = log.cursor()
     log.clear()
     assertEquals(cursor, log.cursor())
+    // An empty cleared history must still report missed=true for an older cursor.
+    val (clearedFrames, clearedMissed) = log.since(cursor - 1)
+    assertTrue(clearedFrames.isEmpty())
+    assertTrue(clearedMissed)
+    val (upToDateFrames, upToDateMissed) = log.since(cursor)
+    assertTrue(upToDateFrames.isEmpty())
+    assertFalse(upToDateMissed)
     append(log)
     assertEquals(cursor, log.since(cursor).first.single().sequence)
   }

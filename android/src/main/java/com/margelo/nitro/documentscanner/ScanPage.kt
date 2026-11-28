@@ -16,7 +16,7 @@ internal class ScanPage(
   data class RenderKey(val corners: DocumentCorners, val options: DocumentRenderOptions)
   data class Artifact(
     val image: SessionResources.Resource,
-    val thumbnail: SessionResources.Resource,
+    val thumbnail: SessionResources.Resource?,
     val width: Double,
     val height: Double,
     val validContentPolygon: List<DocumentPoint>,

@@ -48,12 +48,17 @@ internal class FocusBoxOverlay(context: Context) : View(context) {
   /** The focus region as preview fractions (x, y, width, height), or null to hide it; [centred] hides it too. */
   fun show(box: FloatArray?, centred: Boolean) {
     val visible = box != null && !centred
+    show(if (visible) box!![0] else dotX, if (visible) box!![1] else dotY, visible)
+  }
+
+  /** Shows or hides the focus dot at preview fractions ([x], [y]) without allocating a box array. */
+  fun show(x: Float, y: Float, visible: Boolean) {
     // A dot fading in appears where it is going, rather than gliding from its last place.
     if (visible && opacity == 0f) {
-      dotX = box[0]
-      dotY = box[1]
+      dotX = x
+      dotY = y
     }
-    animateTo(if (visible) box[0] else dotX, if (visible) box[1] else dotY, if (visible) 1f else 0f)
+    animateTo(if (visible) x else dotX, if (visible) y else dotY, if (visible) 1f else 0f)
   }
 
   fun state(state: AutofocusState) {
@@ -64,6 +69,7 @@ internal class FocusBoxOverlay(context: Context) : View(context) {
 
   /** A ripple from the dot, as when the scanner moves the lens one step of its own focus search. */
   fun pulse() {
+    if (visibility != VISIBLE) return
     pulse.cancel()
     pulse.start()
   }
@@ -71,6 +77,18 @@ internal class FocusBoxOverlay(context: Context) : View(context) {
   private fun animateTo(nextX: Float, nextY: Float, nextAlpha: Float) {
     if (nextX == toX && nextY == toY && nextAlpha == toAlpha) return
     animator.cancel()
+    if (visibility != VISIBLE) {
+      dotX = nextX
+      dotY = nextY
+      opacity = nextAlpha
+      fromX = nextX
+      fromY = nextY
+      fromAlpha = nextAlpha
+      toX = nextX
+      toY = nextY
+      toAlpha = nextAlpha
+      return
+    }
     fromX = dotX
     fromY = dotY
     fromAlpha = opacity
@@ -78,6 +96,18 @@ internal class FocusBoxOverlay(context: Context) : View(context) {
     toY = nextY
     toAlpha = nextAlpha
     animator.start()
+  }
+
+  override fun onVisibilityChanged(changedView: View, visibility: Int) {
+    super.onVisibilityChanged(changedView, visibility)
+    if (visibility != VISIBLE) {
+      animator.cancel()
+      pulse.cancel()
+      dotX = toX
+      dotY = toY
+      opacity = toAlpha
+      ripple = 1f
+    }
   }
 
   /** The running ripple's progress, 0 to 1; 1 draws nothing. */

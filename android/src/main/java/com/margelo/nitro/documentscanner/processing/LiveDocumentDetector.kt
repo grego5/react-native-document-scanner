@@ -67,6 +67,7 @@ internal data class LiveDetectionResult(
   val generation: Long = 0,
   val analysisStartedNs: Long = 0,
   val score: Double? = null,
+  val cornersInFrame: Boolean = false,
 )
 
 /** One-window averages over inferred frames. [cameraToAnalysisMs] is null unless camera timestamps are REALTIME;
@@ -385,9 +386,10 @@ internal class LiveDocumentDetector(
     val flow = if (flowMotionEnabled) updateFlow(image, boundGeneration, sensorTimestampNs, optics != null)
       else { pageMotion.clear(); null }
     totalChecksNs += flow?.processingNs ?: 0L
+    val adaptive = inferenceThrottling && pacingEnabled
     // Flow's blur only paces the guide's inference. A frame's smear for capture is the gyroscope's: flow over soft or
     // noisy frames, out of focus or in the dark, reads motion a still hand does not make.
-    val flowMotion = frame?.let { state -> flow?.estimate?.let { flowBlur(it, state.exposureNs) } }
+    val flowMotion = if (adaptive) frame?.let { state -> flow?.estimate?.let { flowBlur(it, state.exposureNs) } } else null
     val gyroBlur = frame?.let { gyroBlur(optics, sensorTimestampNs, it) }
     val motion = gyroBlur?.let { GateMotion(it, MotionSource.GYRO) }
     val blur = gyroBlur
@@ -399,7 +401,6 @@ internal class LiveDocumentDetector(
     // toward the page.
     val peakAcceleration = acceleration?.peak(sensorTimestampNs - SPEED_SPAN_NS - GYRO_MARGIN_NS, sensorTimestampNs)
     if (blur != null) peakBlur = maxOf(peakBlur ?: 0.0, blur)
-    val adaptive = inferenceThrottling && pacingEnabled
     if (adaptive != adaptiveWasEnabled) {
       adaptivePolicy.reset()
       cadence = AdaptiveInferenceCadence()
@@ -424,8 +425,10 @@ internal class LiveDocumentDetector(
     }
     val scorePaused = scorePausedGeneration != null
     // Flow carried the page outline to this frame. Lost regions only degrade it; the policy bounds how long.
-    val reliable = matchingGeometry && flowRegion != null && estimate?.status == FlowMotionStatus.MEASURED &&
-      estimate.transform != null && flowRegion!!.let { pageMotion.warp(it, trackedRegionSensorNs, sensorTimestampNs) } != null
+    val predicted = if (matchingGeometry) {
+      flowRegion?.let { if (trackedRegionSensorNs == sensorTimestampNs) it else pageMotion.warp(it, trackedRegionSensorNs, sensorTimestampNs) }
+    } else null
+    val reliable = predicted != null && estimate?.status == FlowMotionStatus.MEASURED && estimate.transform != null
     val turned = rotationDegrees % 180 != 0
     val searching = adaptive && (!tracking || !adaptivePolicy.hasReference)
     val trackingGap = if (adaptive) adaptivePolicy.next(tracking, reliable, (estimate?.lostRegions ?: 0) > 0, flowRegion,
@@ -452,10 +455,10 @@ internal class LiveDocumentDetector(
     if (wanted && token != null) inferenceWanted = false
     var inferenceFinished = false
     var focusReading: FocusReading? = null
+    var resolvedFrame: CameraFrameState? = frame
     try {
       received++
       if (moving) gated++
-      val predicted = flowRegion?.takeIf { matchingGeometry }?.let { pageMotion.warp(it, trackedRegionSensorNs, sensorTimestampNs) }
       val sampling = traceObserver?.frameSamplesEnabled == true
       val edges = edgeWidth(image, predicted)
       if (focusBinding != boundGeneration) {
@@ -463,9 +466,9 @@ internal class LiveDocumentDetector(
         focusEvidence.reset()
       }
       // The result often lands while the frame is analyzed; a frame still without one reads unknown.
-      val focusFrame = frame ?: frames.at(sensorTimestampNs)
-      focusReading = focusEvidence.judge(edges, maxOf(image.width, image.height), focusFrame,
-        if (focusFrame != null && frame == null) gyroBlur(optics, sensorTimestampNs, focusFrame) else blur)
+      if (resolvedFrame == null) resolvedFrame = frames.at(sensorTimestampNs)
+      focusReading = focusEvidence.judge(edges, maxOf(image.width, image.height), resolvedFrame,
+        if (resolvedFrame != null && frame == null) gyroBlur(optics, sensorTimestampNs, resolvedFrame) else blur)
       if (debugLogging) {
         lastEdges = edges
         lastEdgesOnPage = predicted != null
@@ -480,7 +483,7 @@ internal class LiveDocumentDetector(
           else -> "cadence or paused"
         },
         inferenceGapNs = gap ?: Long.MAX_VALUE, flowReliable = reliable,
-        predictedCorners = flowRegion?.let { pageMotion.warp(it, trackedRegionSensorNs, sensorTimestampNs) },
+        predictedCorners = predicted ?: flowRegion?.let { pageMotion.warp(it, trackedRegionSensorNs, sensorTimestampNs) },
         adaptiveDoubt = doubt, focusing = frame?.outOfFocus == true, blur = blur, drift = gyroDrift,
         acceleration = peakAcceleration,
         edges = edges, edgesOnPage = predicted != null, focus = focusReading,
@@ -490,7 +493,6 @@ internal class LiveDocumentDetector(
         // Pacing and movement skip inference; flow's own consensus fit decides whether tracking holds.
         if (reliable && estimate.lostRegions == 0 &&
           state.isCurrent(lastToken) && stabilizerConfig == stabilizer.config && boundGeneration == binding) {
-          val predicted = flowRegion?.let { pageMotion.warp(it, trackedRegionSensorNs, sensorTimestampNs) }
           val rotation = image.imageInfo.rotationDegrees
           val width = if (rotation % 180 != 0) currentCrop.height() else currentCrop.width()
           val height = if (rotation % 180 != 0) currentCrop.width() else currentCrop.height()
@@ -639,7 +641,8 @@ internal class LiveDocumentDetector(
     } finally {
       image.close()
       // The result often lands while the frame is analyzed; look again so the record carries it.
-      val recorded = frame ?: frames.at(sensorTimestampNs)
+      // Always re-query gyroBlur on the late-metadata path so late in-window exposure samples are included.
+      val recorded = resolvedFrame ?: frames.at(sensorTimestampNs)
       val recordedMotion = if (frame != null || recorded == null) motion
         else gyroBlur(optics, sensorTimestampNs, recorded)?.let { GateMotion(it, MotionSource.GYRO) }
       recordFrameAnalysis(boundGeneration, frameGeneration, sensorTimestampNs, startedAt, optics != null, recorded,
@@ -793,14 +796,15 @@ internal class LiveDocumentDetector(
 
   private fun publish(result: LiveDetectionResult, keepVisible: Boolean = false) {
     // Capture's page is the guide main shows: a confirmed outline with every corner inside the frame.
-    captureGuide = result.corners?.takeIf {
-      result.status == LiveGuideStatus.TRACKING && NativeCornerGeometry.prediction(NativeCornerGeometry.coordinates(it))
-    }
+    val inFrame = result.corners != null && result.status == LiveGuideStatus.TRACKING &&
+      NativeCornerGeometry.prediction(NativeCornerGeometry.coordinates(result.corners))
+    captureGuide = if (inFrame) result.corners else null
     captureGuideDeadlineNs = if (keepVisible) 0L else result.holdDeadlineNs
     // Main already has an expiry scheduled for the existing outline.
     if (keepVisible) return
+    val delivered = if (inFrame && !result.cornersInFrame) result.copy(cornersInFrame = true) else result
     handler.removeCallbacksAndMessages(callbackToken)
-    handler.postAtTime({ deliver(result) }, callbackToken, SystemClock.uptimeMillis())
+    handler.postAtTime({ deliver(delivered) }, callbackToken, SystemClock.uptimeMillis())
   }
 
   private fun deliver(result: LiveDetectionResult) {

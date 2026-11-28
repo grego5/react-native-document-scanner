@@ -2,7 +2,7 @@
 
 [Back to task index](../TASKS.md)
 
-Status: Planned
+Status: In Progress (safe first cut completed & Android JVM verified; upstream precomputed sensor derivatives gated on recorded trace replay)
 Complexity: High
 Dependencies: None
 
@@ -46,11 +46,11 @@ This is a lookup map. Read only the ranges needed for the next implementation de
    - In `FrameHistory.since(sequence)`, preserve `clear()` semantics where an empty buffer with `nextSequence > sequence` must still report `missed = true` (so capture steadiness resets): fast-path `if (entries.isEmpty()) return emptyList<FrameRecord>() to (nextSequence > sequence)` and `if (entries.last().sequence < sequence) return emptyList<FrameRecord>() to (nextSequence > sequence)`. Otherwise compute `val start = (sequence - entries.first().sequence).toInt().coerceAtLeast(0)` with `missed = sequence < entries.first().sequence` and copy only the tail from `start`.
 3. **Gate precomputed upstream sensor derivatives on recorded trace comparison (`LiveDocumentDetector.kt`, `FrameRecord.kt`, `HandMotion.kt`, `HybridDocumentScannerCameraView.kt`):**
    - Keep `gyroBlur()`'s own exposure interval `[sensorTimestampNs - GYRO_MARGIN_NS, sensorTimestampNs + rollingShutterSkewNs + exposureNs + GYRO_MARGIN_NS]` (which extends past `sensorTimestampNs`, unlike the 300 ms / 500 ms drift windows).
-   - Because reading sensor histories earlier on `DocumentScannerLive` changes which 200 Hz / 100 Hz samples have arrived relative to later main-thread reads, land Step 1 (copy-under-lock, JNI-outside-lock) first, and compare focus/capture decisions on recorded traces (`LiveGuideTraceReplayTest` / `-Measure`) before switching `updateSteadiness()` and `updateFocusLock()` to precomputed `FrameRecord` derivatives.
+   - Because reading sensor histories earlier on `DocumentScannerLive` changes which 200 Hz / 100 Hz samples have arrived relative to later main-thread reads, land Step 1 (copy-under-lock, JNI-outside-lock) first, and keep upstream sensor precomputation gated on a dedicated test that controls sample arrival order and checks focus and capture decisions (note: `LiveGuideTraceReplayTest` checks guide stabilization only).
 4. **Eliminate redundant per-frame detector work (`LiveDocumentDetector.kt`, `HybridDocumentScannerCameraView.kt`, `CaptureGate.kt`):**
    - Guard `val flowMotion = if (adaptive) frame?.let { ... } else null` (`LiveDocumentDetector.kt:387`) so `flowBlur()` does not allocate `doubleArrayOf` and cross JNI when `!adaptive`.
    - Compute `val predicted` once right after `updateFlow()` (reusing `advanced` returned by `updateFlow()` when `matchingGeometry` and `trackedRegionSensorNs == sensorTimestampNs`, avoiding re-invoking `pageMotion.warp()` 2–3× at `L425, L455, L480, L490`).
-   - Save `focusFrame` and its computed `focusBlur` (`L463-L465`) in local variables so `finally` (`L639-L641`) reuses them instead of calling `frames.at()` and `gyroBlur()` a second time.
+   - Reuse `resolvedFrame` in `finally` to avoid a redundant `frames.at()` lookup while preserving the final `gyroBlur()` query on the late-metadata path (`frame == null`) so late in-window gyro samples are included in the capture verdict.
    - Carry `cornersInFrame: Boolean` on `LiveDetectionResult` (already validated at `L778`) so `HybridDocumentScannerCameraView.kt:233` does not re-run `NativeCornerGeometry.prediction()`.
    - In `frameStateCallback` (`HybridDocumentScannerCameraView.kt:251-322`), read `aeState`, `awbState`, `afMode`, `rollingShutterSkew`, `oisMode`, `flashState`, and `nowUptimeNs = SystemClock.uptimeMillis() * 1_000_000` once into local variables *before* `synchronized(metadataLock)`. Store raw `latestAeState: Int?` / `latestAwbState: Int?` under `metadataLock` and format `"${ae ?: "n/a"}/${awb ?: "n/a"}"` only inside `renderStatus()` when `props.showStats` is true.
    - In `CaptureStability.drift()` (`CaptureGate.kt:116-148`), cache reference `(refCx, refCy, refArea)` when `reference` is set and compute centroid/area directly from `DocumentCorners` fields without `DoubleArray(8)` or `Pair` allocations.

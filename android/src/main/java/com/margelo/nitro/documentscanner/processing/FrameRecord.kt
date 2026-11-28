@@ -63,8 +63,13 @@ internal class FrameHistory(private val capacity: Int = 32) {
 
   /** Frames from [sequence] on, oldest first, and whether earlier ones from [sequence] were already dropped. */
   @Synchronized fun since(sequence: Long): Pair<List<FrameRecord>, Boolean> {
-    val newer = entries.filter { it.sequence >= sequence }
-    val missed = (newer.firstOrNull()?.sequence ?: nextSequence) > sequence
+    if (entries.isEmpty()) return emptyList<FrameRecord>() to (nextSequence > sequence)
+    val firstSeq = entries.first().sequence
+    if (entries.last().sequence < sequence) return emptyList<FrameRecord>() to (nextSequence > sequence)
+    val missed = sequence < firstSeq
+    val start = (sequence - firstSeq).toInt().coerceAtLeast(0)
+    val newer = ArrayList<FrameRecord>(entries.size - start)
+    for (i in start until entries.size) newer.add(entries[i])
     return newer to missed
   }
 

@@ -56,15 +56,17 @@ internal class FocusAim {
 internal fun fitInside(
   outline: FloatArray, x: Float, y: Float, centreX: Float, centreY: Float, size: Float,
   imageWidth: Float = 1f, imageHeight: Float = 1f,
+  outlineOffset: Int = 0, outlineCorners: Int = (outline.size - outlineOffset) / 2,
+  out: FloatArray = FloatArray(3),
 ): FloatArray? {
-  val corners = outline.size / 2
   fun inside(px: Float, py: Float): Boolean {
     var sign = 0
-    for (index in 0 until corners) {
-      val ax = outline[2 * index]
-      val ay = outline[2 * index + 1]
-      val bx = outline[2 * ((index + 1) % corners)]
-      val by = outline[2 * ((index + 1) % corners) + 1]
+    for (index in 0 until outlineCorners) {
+      val ax = outline[outlineOffset + 2 * index]
+      val ay = outline[outlineOffset + 2 * index + 1]
+      val next = (index + 1) % outlineCorners
+      val bx = outline[outlineOffset + 2 * next]
+      val by = outline[outlineOffset + 2 * next + 1]
       val cross = (bx - ax) * (py - ay) - (by - ay) * (px - ax)
       if (cross == 0f) continue
       val side = if (cross > 0) 1 else -1
@@ -77,7 +79,10 @@ internal fun fitInside(
     val h = s * imageHeight / 2
     return inside(cx - w, cy - h) && inside(cx + w, cy - h) && inside(cx + w, cy + h) && inside(cx - w, cy + h)
   }
-  if (fits(x, y, size)) return floatArrayOf(x, y, size)
+  if (fits(x, y, size)) {
+    out[0] = x; out[1] = y; out[2] = size
+    return out
+  }
   if (fits(centreX, centreY, size)) {
     // Inside a convex outline the positions that fit form a convex set, so the first fitting point on the way to the
     // centre is a single threshold.
@@ -87,7 +92,10 @@ internal fun fitInside(
       val t = (away + near) / 2
       if (fits(x + (centreX - x) * t, y + (centreY - y) * t, size)) near = t else away = t
     }
-    return floatArrayOf(x + (centreX - x) * near, y + (centreY - y) * near, size)
+    out[0] = x + (centreX - x) * near
+    out[1] = y + (centreY - y) * near
+    out[2] = size
+    return out
   }
   var small = 0f
   var large = size
@@ -95,5 +103,7 @@ internal fun fitInside(
     val s = (small + large) / 2
     if (fits(centreX, centreY, s)) small = s else large = s
   }
-  return if (small >= FocusAim.MIN_AREA) floatArrayOf(centreX, centreY, small) else null
+  if (small < FocusAim.MIN_AREA) return null
+  out[0] = centreX; out[1] = centreY; out[2] = small
+  return out
 }

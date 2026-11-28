@@ -44,6 +44,11 @@ internal class LiveGuideOverlay(context: Context) : View(context) {
     private set
   internal val strokeAlpha: Int get() = stateAlpha
   internal val drawnPoints: FloatArray get() = transition.points.copyOf()
+  internal fun copyDrawnPoints(out: FloatArray): Boolean {
+    if (outline.isEmpty) return false
+    System.arraycopy(transition.points, 0, out, 0, 8)
+    return true
+  }
   /** Draws fixed corner brackets around a centered page-shaped area while no guide is drawn. */
   var viewfinder = false
     set(value) {
