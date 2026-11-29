@@ -1759,7 +1759,25 @@ test('text selection joins words by line and picks boxes in reading order', () =
   const words = [word('TITLE', 0, 0.1, 0.1), word('hello', 1, 0.1, 0.5), word('world', 1, 0.4, 0.5)]
   assert.equal(selection.selectedText(words), 'TITLE' + String.fromCharCode(10) + 'hello world')
   assert.equal(selection.selectedText([]), '')
-  assert.deepEqual(selection.wordsInBox(words, { x: 0, y: 0.4, width: 0.45, height: 0.3 }).map((w) => w.text), ['hello'])
+  // The word under the finger, in a 100 by 100 view; a point between lines picks nothing.
+  const fit = { left: 0, top: 0, width: 100, height: 100 }
+  assert.equal(selection.wordAt(words, 50, 55, fit, 1.5)?.text, 'world')
+  assert.equal(selection.wordAt(words, 50, 61, fit, 1.5)?.text, 'world')
+  assert.equal(selection.wordAt(words, 20, 30, fit, 1.5), undefined)
+  // A fast slide from left of 'hello' to right of 'world' crosses both, in travel order, each once.
+  assert.deepEqual(selection.wordsAlong(words, { x: 5, y: 55 }, { x: 70, y: 55 }, fit, 1.5).map((w) => w.text), ['hello', 'world'])
+  assert.deepEqual(selection.wordsAlong(words, { x: 70, y: 55 }, { x: 5, y: 55 }, fit, 1.5).map((w) => w.text), ['world', 'hello'])
+  assert.deepEqual(selection.wordsAlong(words, { x: 5, y: 35 }, { x: 70, y: 35 }, fit, 1.5), [])
+  // A slide starting on 'hello', within a wide slop of 'world', enters neither; one that never moves enters nothing.
+  assert.deepEqual(selection.wordsAlong(words, { x: 29, y: 55 }, { x: 25, y: 55 }, fit, 12), [])
+  assert.deepEqual(selection.wordsAlong(words, { x: 50, y: 55 }, { x: 50, y: 55 }, fit, 1.5), [])
+  // Leaving 'hello' for 'world' enters only 'world'.
+  assert.deepEqual(selection.wordsAlong(words, { x: 25, y: 55 }, { x: 50, y: 55 }, fit, 12).map((w) => w.text), ['world'])
+  // A diagonal that clips only the top right corner of 'hello', between any two points 3 apart along it.
+  assert.deepEqual(selection.wordsAlong(words, { x: 20.5, y: 41 }, { x: 40.5, y: 61 }, fit, 0).map((w) => w.text), ['hello'])
+  // Beyond the corner, the hit area is rounded as wordAt measures it: within the slop of the corner hits, outside misses.
+  assert.deepEqual(selection.wordsAlong(words, { x: 31.6, y: 47.6 }, { x: 30.5, y: 49 }, fit, 1.5).map((w) => w.text), ['hello'])
+  assert.deepEqual(selection.wordsAlong(words, { x: 30.9, y: 48.1 }, { x: 31.9, y: 49.1 }, fit, 1.5), [])
   // A word slanted 45 degrees in a square image: its box runs along the slant around its centre.
   const slanted = { text: 'up', line: 0, confidence: 1, bounds: { x: 0, y: 0, width: 1, height: 1 },
     corners: { topLeft: { x: 0, y: 0 }, topRight: { x: 0.5, y: 0.5 }, bottomRight: { x: 0.4, y: 0.6 }, bottomLeft: { x: -0.1, y: 0.1 } } }
@@ -1770,17 +1788,92 @@ test('text selection joins words by line and picks boxes in reading order', () =
   assert.ok(Math.abs(shape.x - 20) < 1e-9 && Math.abs(shape.y - 30) < 1e-9)
 })
 
-test('text selection drags from the press point and places its image anywhere in the view', () => {
+/** A TextSelection over a 100 point square view showing 'hello' and 'world' side by side, with its gesture handlers
+ * and every reported text. The view's origin is at page (100, 200). */
+function driveTextSelection(clock = Date) {
+  const driven = { config: undefined, reports: [] }
+  let states = 0
+  const selection = load('src/TextSelection.tsx', {
+    // The first state is the view's size, so image fractions are points.
+    'react': {
+      useState: (value) => [states++ === 0 ? { width: 100, height: 100 } : value, () => {}],
+      useRef: (value) => ({ current: value }),
+      useMemo: (create) => create(),
+      useEffect: () => {},
+    },
+    'react/jsx-runtime': { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' },
+    'react-native': {
+      StyleSheet: { create: (styles) => styles, absoluteFill: {} },
+      PanResponder: { create: (handlers) => { driven.config = handlers; return { panHandlers: {} } } },
+      Image: 'Image', View: 'View',
+    },
+  }, clock)
+  const word = (text, x) => ({
+    text, line: 0, confidence: 1, bounds: { x, y: 0.5, width: 0.2, height: 0.1 },
+    corners: { topLeft: { x, y: 0.5 }, topRight: { x: x + 0.2, y: 0.5 }, bottomRight: { x: x + 0.2, y: 0.6 }, bottomLeft: { x, y: 0.6 } },
+  })
+  const capture = { uri: 'data:', width: 100, height: 100, words: [word('hello', 0.1), word('world', 0.4)] }
+  selection.TextSelection({ capture, onSelectionChange: (words, text) => driven.reports.push(text) })
+  const press = (x, y) => driven.config.onPanResponderGrant({ nativeEvent: { locationX: x, locationY: y, pageX: 100 + x, pageY: 200 + y } })
+  const gesture = (from, to) => ({ x0: 100 + from.x, y0: 200 + from.y, dx: to.x - from.x, dy: to.y - from.y })
+  driven.move = (from, to) => driven.config.onPanResponderMove({ nativeEvent: {} }, gesture(from, to))
+  driven.lift = (from, to, last = to) =>
+    driven.config.onPanResponderRelease({ nativeEvent: { pageX: 100 + to.x, pageY: 200 + to.y } }, gesture(from, last))
+  driven.press = press
+  return driven
+}
+
+test('text selection picks the word under the lift when it lies past the last move', () => {
+  const driven = driveTextSelection()
+  // Pressed in the gap left of 'hello'; the release keeps the last move's travel, and only its own page point
+  // reaches 'world'.
+  const from = { x: 5, y: 55 }
+  driven.press(from.x, from.y)
+  driven.move(from, { x: 15, y: 55 })
+  driven.lift(from, { x: 55, y: 55 }, { x: 15, y: 55 })
+  assert.deepEqual(driven.reports, ['hello world'])
+})
+
+test('text selection double tap fills or clears by the first tap, and restores on interruption', () => {
+  let now = 0
+  const driven = driveTextSelection({ now: () => now })
+  const hello = { x: 15, y: 55 }
+  const world = { x: 55, y: 55 }
+  const tap = (at, point, lift = point) => {
+    now = at
+    driven.press(point.x, point.y)
+    driven.lift(point, lift)
+  }
+  // On unselected 'hello': the first tap adds it, the second fills the selection.
+  tap(0, hello)
+  tap(200, hello)
+  assert.deepEqual(driven.reports, ['hello', 'hello world'])
+  // A slide that removes both words is interrupted: the reported selection comes back, so a tap removes 'world' alone.
+  now = 1000
+  driven.press(hello.x, hello.y)
+  driven.move(hello, world)
+  driven.config.onPanResponderTerminate()
+  tap(1100, world)
+  assert.deepEqual(driven.reports.slice(2), ['hello'])
+  // On selected 'hello': the first tap removes it, the second clears everything, reported too.
+  tap(1500, world)
+  tap(2000, hello)
+  tap(2200, hello)
+  assert.deepEqual(driven.reports.slice(3), ['hello world', 'world', ''])
+  // Too slow for a double tap: each tap toggles.
+  tap(3000, hello)
+  tap(3400, hello)
+  assert.deepEqual(driven.reports.slice(6), ['hello', ''])
+  // A press that lifts past a tap's travel, with no move reported, is a slide: the next tap only toggles.
+  tap(4000, hello, { x: 27, y: 55 })
+  tap(4100, hello)
+  assert.deepEqual(driven.reports.slice(8), ['hello', ''])
+})
+
+test('text selection places its image anywhere in the view', () => {
   const selection = load('src/TextSelection.tsx', {
     'react': {}, 'react/jsx-runtime': {}, 'react-native': { StyleSheet: { create: (styles) => styles } },
   })
-  const start = { x: 100, y: 200 }
-  // Down and right: nothing until the lifted corner passes the press point, then the box starts exactly there.
-  assert.equal(selection.dragBox(start, { x: 160, y: 240 }, 48), null)
-  assert.deepEqual(selection.dragBox(start, { x: 160, y: 260 }, 48), { x: 100, y: 200, width: 60, height: 12 })
-  // Up: it opens at once without a jump, its corner reaching the full lift above the finger.
-  assert.deepEqual(selection.dragBox(start, { x: 160, y: 190 }, 48), { x: 100, y: 180, width: 60, height: 20 })
-  assert.deepEqual(selection.dragBox(start, { x: 40, y: 100 }, 48), { x: 40, y: 52, width: 60, height: 148 })
   // A full-screen view with its image at the bottom, above 100 points of controls.
   assert.deepEqual(selection.fitImage({ width: 400, height: 800 }, 1000, 200, { y: 1 }, { bottom: 100 }),
     { left: 0, top: 620, width: 400, height: 80 })

@@ -35,8 +35,8 @@ const GUIDE: TextGuide = {
   },
 };
 
-/** Captures the boxed region and lets the user pick words from it by tap or by dragging a box; the picked text can be
- * edited and copied. */
+/** Captures the boxed region and lets the user pick words from it: a touch or slide toggles the words it passes, and a
+ * double tap selects or clears them all; the picked text can be edited and copied. */
 export function TextScanPanel({ session, granted, onClose }: {
   session: TextSession;
   granted: boolean;
@@ -113,7 +113,7 @@ export function TextScanPanel({ session, granted, onClose }: {
           {capture && (
             <View style={panel.field}>
               <Text style={styles.tuningLabel}>
-                {`${capture.words.length} words · tap a word or drag a box over several`}
+                {`${capture.words.length} words · touch or slide to toggle words · double tap to select or clear all`}
               </Text>
               <TextSelection
                 capture={capture}

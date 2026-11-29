@@ -26,7 +26,7 @@ export type {
   TextTorchMode,
   TextWord,
 } from './TextCamera.nitro';
-export { TextSelection, selectedText, wordsInBox } from './TextSelection';
+export { TextSelection, selectedText } from './TextSelection';
 export type { TextSelectionProps } from './TextSelection';
 export { CameraPermission, useCameraPermission } from './CameraPermission';
 export type { CameraPermissionStatus } from './CameraPermission.nitro';

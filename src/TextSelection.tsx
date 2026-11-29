@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, PanResponder, StyleSheet, View, type LayoutChangeEvent, type ViewProps } from 'react-native';
-import type { TextCapture, TextRegion, TextWord } from './TextCamera.nitro';
+import { Image, PanResponder, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent, type PanResponderGestureState, type ViewProps } from 'react-native';
+import type { TextCapture, TextWord } from './TextCamera.nitro';
 
 export interface TextSelectionProps extends Omit<ViewProps, 'children'> {
   /** A text session's capture, `TextSessionSnapshot.capture`. */
@@ -21,13 +21,14 @@ export interface TextSelectionProps extends Omit<ViewProps, 'children'> {
   imageInsets?: { top?: number; right?: number; bottom?: number; left?: number };
 }
 
-/** How far, as a fraction of the image's longer side, a tap may land from a word and still pick it. */
-const TAP_SLOP = 0.04;
-/** A press that moves less than this many points is a tap; past it the press drags a box. */
-const DRAG_MIN = 24;
-/** How many points above the finger a dragged box's moving corner sits, as a map pin does, so the finger never hides
- * it. */
-const LIFT = 48;
+/** How far, as a fraction of the image's longer side, the finger may be from a word and still pick it; small, so a
+ * finger sliding along a line does not also pick the lines beside it. */
+const TOUCH_SLOP = 0.015;
+/** How long after a tap, in milliseconds, a press on the same word can start a double tap. */
+const DOUBLE_TAP = 300;
+/** How many points a tap may travel between press and lift; measured at the lift, so it holds even where the platform
+ * reports no move before its own drag threshold. */
+const TAP_SLOP = 10;
 
 /** The text of [words]: a line's words joined by spaces, lines by newlines. */
 export function selectedText(words: readonly TextWord[]): string {
@@ -39,21 +40,9 @@ export function selectedText(words: readonly TextWord[]): string {
   return text;
 }
 
-/**
- * The box a drag from [start] to [finger] draws, in view points, or null while it has no area. It starts exactly where
- * the press began; its moving corner rises above the finger by up to [lift], by as much as the finger has moved
- * vertically, so the box does not jump on the first move: dragging down, it opens once the finger is [lift] below the
- * start, and dragging up, it opens at once, its corner reaching [lift] above the finger.
- */
-export function dragBox(start: { x: number; y: number }, finger: { x: number; y: number }, lift: number) {
-  const cornerY = finger.y - Math.min(lift, Math.abs(finger.y - start.y));
-  const rect = {
-    x: Math.min(start.x, finger.x),
-    y: Math.min(start.y, cornerY),
-    width: Math.abs(finger.x - start.x),
-    height: Math.abs(cornerY - start.y),
-  };
-  return rect.width > 0 && rect.height > 0 ? rect : null;
+/** Whether [a] and [b] hold the same words. */
+function sameWords(a: ReadonlySet<TextWord>, b: ReadonlySet<TextWord>): boolean {
+  return a.size === b.size && [...a].every((word) => b.has(word));
 }
 
 /** Where a [width] by [height] image fits in a view of [size], inside [insets], placed at [position] along each axis. */
@@ -71,20 +60,6 @@ export function fitImage(size: { width: number; height: number }, width: number,
     width: width * scale,
     height: height * scale,
   };
-}
-
-/** The centre of [word]'s corners, in image fractions. */
-function centreOf({ corners }: TextWord) {
-  const { topLeft: a, topRight: b, bottomRight: c, bottomLeft: d } = corners;
-  return { x: (a.x + b.x + c.x + d.x) / 4, y: (a.y + b.y + c.y + d.y) / 4 };
-}
-
-/** The words whose centre lies inside [box], in image fractions, in reading order. */
-export function wordsInBox(words: readonly TextWord[], box: TextRegion): TextWord[] {
-  return words.filter((word) => {
-    const { x, y } = centreOf(word);
-    return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
-  });
 }
 
 /** [word] as a rectangle turned with its text, in a [width] by [height] frame from ([left], [top]): its centre,
@@ -107,9 +82,15 @@ export function wordShape(word: TextWord, left: number, top: number, width: numb
   };
 }
 
+/** How far a point [along] and [across] a word's centre, in its own frame, lies from its box of [halfLength] by
+ * [halfThickness]; 0 inside. Point and slide hit tests share it so both agree on the rounded edge of the hit area. */
+function boxDistance(along: number, across: number, halfLength: number, halfThickness: number): number {
+  return Math.hypot(Math.max(Math.abs(along) - halfLength, 0), Math.max(Math.abs(across) - halfThickness, 0));
+}
+
 /** The word under ([x], [y]), view points, else the nearest within [slop] points of its turned box; undefined for
  * none. Each word's shape is measured in the image fitted at [fit]. */
-function wordAt(words: readonly TextWord[], x: number, y: number, fit: { left: number; top: number; width: number; height: number },
+export function wordAt(words: readonly TextWord[], x: number, y: number, fit: { left: number; top: number; width: number; height: number },
   slop: number): TextWord | undefined {
   let best: TextWord | undefined;
   let bestDistance = Infinity;
@@ -120,7 +101,7 @@ function wordAt(words: readonly TextWord[], x: number, y: number, fit: { left: n
     const sin = Math.sin(shape.angle);
     const along = (x - shape.x) * cos + (y - shape.y) * sin;
     const across = -(x - shape.x) * sin + (y - shape.y) * cos;
-    const distance = Math.hypot(Math.max(Math.abs(along) - shape.length / 2, 0), Math.max(Math.abs(across) - shape.thickness / 2, 0));
+    const distance = boxDistance(along, across, shape.length / 2, shape.thickness / 2);
     if (distance < bestDistance) {
       best = word;
       bestDistance = distance;
@@ -129,11 +110,84 @@ function wordAt(words: readonly TextWord[], x: number, y: number, fit: { left: n
   return bestDistance <= slop ? best : undefined;
 }
 
+/** Where, as a fraction of the way from [from] to [to], the segment enters [word]'s hit area from outside: the points
+ * within [slop] of its turned box, as [wordAt] measures them; undefined if it never does, or starts inside it. */
+function entryAlong(word: TextWord, from: { x: number; y: number }, to: { x: number; y: number },
+  fit: { left: number; top: number; width: number; height: number }, slop: number): number | undefined {
+  const shape = wordShape(word, fit.left, fit.top, fit.width, fit.height);
+  // The segment in the word's own frame: centred on it, along and across its text.
+  const cos = Math.cos(shape.angle);
+  const sin = Math.sin(shape.angle);
+  const local = ({ x, y }: { x: number; y: number }) =>
+    ({ u: (x - shape.x) * cos + (y - shape.y) * sin, v: -(x - shape.x) * sin + (y - shape.y) * cos });
+  const a = local(from);
+  const b = local(to);
+  const du = b.u - a.u;
+  const dv = b.v - a.v;
+  const halfLength = shape.length / 2;
+  const halfThickness = shape.thickness / 2;
+  // A segment starting inside was settled at its start: a neighbour whose margin holds that point is not entered.
+  if (boxDistance(a.u, a.v, halfLength, halfThickness) <= slop) return;
+  let first = Infinity;
+  // The hit area is the box grown by [slop]: two boxes, one widened and one heightened, and a disc at each corner.
+  const box = (extentU: number, extentV: number) => {
+    let low = 0;
+    let high = 1;
+    for (const [start, delta, extent] of [[a.u, du, extentU], [a.v, dv, extentV]] as const) {
+      if (delta === 0) {
+        if (Math.abs(start) > extent) return;
+        continue;
+      }
+      const enter = (-extent - start) / delta;
+      const leave = (extent - start) / delta;
+      low = Math.max(low, Math.min(enter, leave));
+      high = Math.min(high, Math.max(enter, leave));
+      if (low > high) return;
+    }
+    first = Math.min(first, low);
+  };
+  const disc = (centreU: number, centreV: number) => {
+    const fu = a.u - centreU;
+    const fv = a.v - centreV;
+    const c = fu * fu + fv * fv - slop * slop;
+    if (c <= 0) {
+      first = 0;
+      return;
+    }
+    const qa = du * du + dv * dv;
+    const qb = 2 * (fu * du + fv * dv);
+    const discriminant = qb * qb - 4 * qa * c;
+    if (qa === 0 || discriminant < 0) return;
+    const t = (-qb - Math.sqrt(discriminant)) / (2 * qa);
+    if (t >= 0 && t <= 1) first = Math.min(first, t);
+  };
+  box(halfLength + slop, halfThickness);
+  box(halfLength, halfThickness + slop);
+  for (const u of [-halfLength, halfLength]) for (const v of [-halfThickness, halfThickness]) disc(u, v);
+  return first <= 1 ? first : undefined;
+}
+
+/** The words a finger sliding from [from] to [to], view points, enters, in the order it enters them, each once; the
+ * whole segment is tested against each word's hit area, so however fast the slide, it skips nothing it crosses. Words
+ * whose hit area holds [from] are left out: the slide began on them. */
+export function wordsAlong(words: readonly TextWord[], from: { x: number; y: number }, to: { x: number; y: number },
+  fit: { left: number; top: number; width: number; height: number }, slop: number): TextWord[] {
+  const hits: { word: TextWord; at: number }[] = [];
+  for (const word of words) {
+    const at = entryAlong(word, from, to, fit, slop);
+    if (at !== undefined) hits.push({ word, at });
+  }
+  return hits.sort((x, y) => x.at - y.at).map(({ word }) => word);
+}
+
 /**
  * A captured still of the text region, fitted to the view at `imagePosition` inside `imageInsets`, with every
- * recognized word shown faintly: tap a word to select it, or drag a box over the words wanted, anywhere over the view.
- * The box starts exactly where the press began, and its moving corner hangs above the finger, as a map pin does
- * (`dragBox`).
+ * recognized word shown faintly. The first word a touch reaches decides what it does: an unselected word is added, a
+ * selected one removed, and so is every word the finger passes over after it; gaps change nothing and a word passed
+ * twice keeps its change. A double tap on a word that was selected before it clears the selection; on one that was not,
+ * it selects every word. When the finger lifts, a changed selection, an emptied
+ * one included, is reported in reading order; a touch that changed nothing reports nothing. An interrupted touch
+ * restores the selection last reported, and a touch on a replaced capture ends without a report.
  */
 export function TextSelection({
   capture,
@@ -147,9 +201,15 @@ export function TextSelection({
 }: TextSelectionProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [selected, setSelected] = useState<ReadonlySet<TextWord>>(new Set());
-  const [box, setBox] = useState<TextRegion | null>(null);
+  // The selection the gesture edits, current between renders, and the one last reported.
+  const chosen = useRef<ReadonlySet<TextWord>>(selected);
+  const reported = useRef<ReadonlySet<TextWord>>(selected);
   // A new capture starts with nothing selected.
-  useEffect(() => setSelected(new Set()), [capture]);
+  useEffect(() => {
+    chosen.current = new Set();
+    reported.current = chosen.current;
+    setSelected(chosen.current);
+  }, [capture]);
   const image = fitImage(size, capture.width, capture.height, imagePosition, imageInsets);
   const scale = image.width > 0 ? image.width / capture.width : 0;
   const live = useRef({ image, capture, onSelectionChange });
@@ -157,53 +217,98 @@ export function TextSelection({
 
   const responder = useMemo(() => {
     let start = { x: 0, y: 0 };
-    let dragging = false;
-    const toImage = (x: number, y: number) => {
-      const { image: fit } = live.current;
-      return fit.width > 0 ? { x: (x - fit.left) / fit.width, y: (y - fit.top) / fit.height } : { x: -1, y: -1 };
+    // What this touch does to the words it passes: undecided until it reaches a word.
+    let mode: 'undecided' | 'add' | 'remove' = 'undecided';
+    let last = { x: 0, y: 0 };
+    // Whether the finger has gone past a tap's travel during this touch, as move events report it.
+    let travelled = false;
+    // The capture this touch was pressed on; once the view shows another, the touch changes and reports nothing.
+    let owner: TextCapture | null = null;
+    // The word this touch was pressed on and whether it was selected before the press.
+    let pressed: { word: TextWord; wasSelected: boolean } | undefined;
+    // The last tap, which a second tap on its word soon after makes a double tap.
+    let tapped: { word: TextWord; wasSelected: boolean; capture: TextCapture; at: number } | undefined;
+    let second = false;
+    const current = () => owner === live.current.capture;
+    const slop = () => TOUCH_SLOP * Math.max(live.current.image.width, live.current.image.height);
+    const select = (words: ReadonlySet<TextWord>) => {
+      chosen.current = words;
+      setSelected(words);
     };
-    const show = (picked: TextWord[], done: boolean) => {
-      setSelected(new Set(picked));
-      if (done) live.current.onSelectionChange?.(picked, selectedText(picked));
+    const hit = (x: number, y: number) => {
+      const { image: fit, capture: shot } = live.current;
+      return wordAt(shot.words, x, y, fit, slop());
     };
-    const track = (x: number, y: number, done: boolean) => {
-      const { capture: shot } = live.current;
-      // Once a press drags, it stays a drag even if the finger comes back near where it started.
-      if (!dragging && Math.hypot(x - start.x, y - start.y) >= DRAG_MIN) dragging = true;
-      if (!dragging) {
-        if (!done) return;
-        // A tap picks the word under the finger.
-        const fit = live.current.image;
-        const word = wordAt(shot.words, start.x, start.y, fit, TAP_SLOP * Math.max(fit.width, fit.height));
-        show(word ? [word] : [], true);
-        return;
+    const touch = (word: TextWord | undefined) => {
+      if (word == null) return;
+      if (mode === 'undecided') mode = chosen.current.has(word) ? 'remove' : 'add';
+      const adding = mode === 'add';
+      if (chosen.current.has(word) === adding) return;
+      const next = new Set(chosen.current);
+      if (adding) next.add(word);
+      else next.delete(word);
+      select(next);
+    };
+    // The words entered from the last point to the press point plus the finger's travel, [dx] by [dy] points, then the
+    // one now under the finger: a move event's own location can measure from another view.
+    const slide = (dx: number, dy: number) => {
+      if (Math.hypot(dx, dy) > TAP_SLOP) travelled = true;
+      if (!current()) return;
+      const point = { x: start.x + dx, y: start.y + dy };
+      const { image: fit, capture: shot } = live.current;
+      wordsAlong(shot.words, last, point, fit, slop()).forEach(touch);
+      // Where the finger started inside two hit areas, the word it is now on, preferring its own box.
+      touch(hit(point.x, point.y));
+      last = point;
+    };
+    // Settles a tap or double tap, then reports a changed selection; a touch that changed nothing, such as one in a
+    // gap, reports nothing.
+    const finish = ({ nativeEvent }: GestureResponderEvent, gesture: PanResponderGestureState) => {
+      // The lift point can be past the last move, and the gesture's travel still ends there: measure it from the
+      // press's page point instead.
+      slide(nativeEvent.pageX - gesture.x0, nativeEvent.pageY - gesture.y0);
+      if (!current()) return;
+      const tap = pressed != null && !travelled;
+      if (tap && second && tapped != null) {
+        // The double tap undoes both taps' toggles: it clears or fills by the word's state before the first.
+        select(tapped.wasSelected ? new Set() : new Set(live.current.capture.words));
+        tapped = undefined;
+      } else {
+        tapped = tap ? { ...pressed!, capture: owner!, at: Date.now() } : undefined;
       }
-      const drawn = dragBox(start, { x, y }, LIFT);
-      if (drawn == null) {
-        setBox(null);
-        show([], done);
-        return;
-      }
-      const from = toImage(drawn.x, drawn.y);
-      const to = toImage(drawn.x + drawn.width, drawn.y + drawn.height);
-      const rect = { x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y };
-      setBox(done ? null : rect);
-      show(wordsInBox(shot.words, rect), done);
+      if (sameWords(chosen.current, reported.current)) return;
+      reported.current = chosen.current;
+      const { capture: shot, onSelectionChange: report } = live.current;
+      const words = shot.words.filter((word) => chosen.current.has(word));
+      report?.(words, selectedText(words));
+    };
+    const interrupt = () => {
+      tapped = undefined;
+      if (!current()) return;
+      select(reported.current);
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      // A drag over the picture is a selection, not a scroll or a sheet's swipe around it.
+      // A slide over the picture is a selection, not a scroll or a sheet's swipe around it.
       onPanResponderTerminationRequest: () => false,
       onShouldBlockNativeResponder: () => true,
       // The children take no touches, so the location is always within this view.
       onPanResponderGrant: ({ nativeEvent }) => {
         start = { x: nativeEvent.locationX, y: nativeEvent.locationY };
-        dragging = false;
+        last = start;
+        travelled = false;
+        mode = 'undecided';
+        owner = live.current.capture;
+        const word = hit(start.x, start.y);
+        pressed = word && { word, wasSelected: chosen.current.has(word) };
+        second = word != null && tapped != null && tapped.word === word && tapped.capture === owner &&
+          Date.now() - tapped.at <= DOUBLE_TAP;
+        touch(word);
       },
-      onPanResponderMove: (_, gesture) => track(start.x + gesture.dx, start.y + gesture.dy, false),
-      onPanResponderRelease: (_, gesture) => track(start.x + gesture.dx, start.y + gesture.dy, true),
-      onPanResponderTerminate: () => setBox(null),
+      onPanResponderMove: (_, gesture) => slide(gesture.dx, gesture.dy),
+      onPanResponderRelease: finish,
+      onPanResponderTerminate: interrupt,
     });
   }, []);
 
@@ -225,13 +330,6 @@ export function TextSelection({
     };
   };
 
-  const place = (bounds: TextRegion) => ({
-    left: image.left + bounds.x * image.width,
-    top: image.top + bounds.y * image.height,
-    width: bounds.width * image.width,
-    height: bounds.height * image.height,
-  });
-
   return (
     <View {...props} style={[styles.container, style]} onLayout={onLayout} {...responder.panHandlers}>
       {scale > 0 && (
@@ -245,7 +343,6 @@ export function TextSelection({
               style={[styles.absolute, styles.word, placeWord(word), { backgroundColor: selected.has(word) ? selectionColor : wordColor }]}
             />
           ))}
-          {box && <View style={[styles.absolute, styles.box, place(box)]} />}
         </View>
       )}
     </View>
@@ -258,5 +355,4 @@ const styles = StyleSheet.create({
   container: { overflow: 'hidden', direction: 'ltr' },
   absolute: { position: 'absolute' },
   word: { borderRadius: 3 },
-  box: { borderWidth: 1.5, borderColor: 'rgba(97, 225, 207, 0.9)', backgroundColor: 'rgba(97, 225, 207, 0.12)' },
 });
