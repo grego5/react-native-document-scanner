@@ -45,6 +45,8 @@ void failure(NSError **error, const std::exception &cause) {
 }
 @end
 
+const NSInteger ScannerGuideDecisionChallenging = NSInteger(guide::Decision::challenging);
+
 @implementation ScannerLiveGuide {
   guide::Stabilizer _stabilizer;
 }
@@ -60,8 +62,10 @@ void failure(NSError **error, const std::exception &cause) {
                                 width:(NSInteger)width
                                height:(NSInteger)height
                              sensorNs:(int64_t)sensorNs
-                            arrivalNs:(int64_t)arrivalNs {
-  const auto output = _stabilizer.update({fromScannerCorners(values), int(width), int(height), sensorNs, arrivalNs});
+                            arrivalNs:(int64_t)arrivalNs
+                               moving:(BOOL)moving {
+  const auto output =
+      _stabilizer.update({fromScannerCorners(values), int(width), int(height), sensorNs, arrivalNs, bool(moving)});
   return [[ScannerGuideOutput alloc] initWithOutput:output];
 }
 - (ScannerGuideOutput *)retainCorners:(nullable const ScannerCorners *)values
@@ -77,6 +81,12 @@ void failure(NSError **error, const std::exception &cause) {
 }
 + (BOOL)keepScorePause:(BOOL)current speed:(double)speed hasSpeed:(BOOL)hasSpeed sourceWidth:(NSInteger)sourceWidth {
   return guide::keepScorePause(current, hasSpeed ? std::optional<double>(speed) : std::nullopt, int(sourceWidth));
+}
++ (BOOL)jumpMotion:(double)speed
+          hasSpeed:(BOOL)hasSpeed
+       lostRegions:(NSInteger)lostRegions
+       sourceWidth:(NSInteger)sourceWidth {
+  return guide::jumpMotion(hasSpeed ? std::optional<double>(speed) : std::nullopt, int(lostRegions), int(sourceWidth));
 }
 @end
 

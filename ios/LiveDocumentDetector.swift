@@ -175,6 +175,8 @@ final class LiveDocumentDetector: @unchecked Sendable {
 
   // Analysis owner only.
   private let guide = ScannerLiveGuide(minArea: LiveDocumentDetector.minArea, holdNs: LiveDocumentDetector.holdNs)
+  /// A challenged frame asks the model again on the next frame, bypassing pacing once.
+  private var challengeWaiting = false
   private var flow: ScannerFlowTracker?
   private var flowFailed = false
   private var flowGeneration = -1
@@ -466,7 +468,8 @@ final class LiveDocumentDetector: @unchecked Sendable {
                     trackingGap: gap, blurFraction: blur,
                     heldUntil: heldUntil)
       : moving || scorePaused ? nil : gap
-    let token = (forCapture ? 0 : eligibleGap).flatMap { state.acquire(nowNs: startedAt, minGapNs: $0) }
+    let token = (forCapture || challengeWaiting ? 0 : eligibleGap).flatMap { state.acquire(nowNs: startedAt, minGapNs: $0) }
+    if token != nil { challengeWaiting = false }
     guard let token else {
       // Pacing and movement skip inference; flow's own consensus fit decides whether tracking holds.
       guard reliable, lost == 0, state.isCurrent(lastToken) else { return false }
@@ -538,14 +541,21 @@ final class LiveDocumentDetector: @unchecked Sendable {
                               arrivalNs: startedAt)
         }
       : nil
+    // Measured independently of pacing, so a jumped corner is held back alike on every cadence.
+    let jumpMoving = ScannerLiveGuide.jumpMotion(measuredSpeed ? estimate!.speedValue : 0, hasSpeed: measuredSpeed,
+                                                 lostRegions: lost, sourceWidth: estimate?.sourceWidth ?? upright.width)
     let validated = ScannerCorners.withOptionalPointer(ScannerCorners(candidate)) { ptr in
-      guide.update(ptr, width: upright.width, height: upright.height, sensorNs: sensorNs, arrivalNs: startedAt)
+      guide.update(ptr, width: upright.width, height: upright.height, sensorNs: sensorNs, arrivalNs: startedAt,
+                   moving: jumpMoving)
     }
+    // A held-back single-corner jump: the accepted outline stays, and the next frame asks the model again.
+    let challenged = validated.decision == ScannerGuideDecisionChallenging
+    if challenged { challengeWaiting = true }
     let flowRetained = flowHeld != nil && validated.status != 1
     let status = flowRetained ? 1 : validated.status
     let accepted = validated.hasAccepted ? validated.acceptedCorners.array : nil
     tracking = status != 0
-    if !flowRetained {
+    if !flowRetained && !challenged {
       if status == 1 {
         policy.reference(accepted)
         if adaptive { policy.confirmed() }
@@ -621,6 +631,7 @@ final class LiveDocumentDetector: @unchecked Sendable {
 
   private func clearTrackedOutline() {
     guide.reset()
+    challengeWaiting = false
     tracking = false
     policy.reset()
     flowRegion = nil

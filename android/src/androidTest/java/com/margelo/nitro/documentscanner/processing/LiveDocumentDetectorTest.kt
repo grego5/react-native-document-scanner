@@ -113,6 +113,44 @@ class LiveDocumentDetectorTest {
   }
 
   @Test
+  fun aWorseSingleCornerJumpOnAStillSceneKeepsTheAcceptedOutlineForOneInference() {
+    Harness().use { h ->
+      h.detector.flowMotionEnabled = true
+      h.detector.pacingEnabled = false
+      val observations = mutableListOf<LiveDocumentObservation>()
+      val focus = Collections.synchronizedList(mutableListOf<LiveFocusCandidate>())
+      h.detector.traceObserver = LiveGuideTraceObserver { observations.add(it) }
+      h.detector.focusCandidateListener = { focus.add(it) }
+      val texture: (Int, Int) -> Int = { x, y ->
+        val v = ((x * 73856093) xor (y * 19349663)) ushr 8 and 255
+        Color.rgb(v, v, v)
+      }
+      fun send() {
+        h.submit(pixelColor = texture).second.get(10, TimeUnit.SECONDS)
+        instrumentation.waitForIdleSync()
+      }
+      repeat(3) { send() }
+      // The fake model rounds corners through float.
+      fun assertNear(expected: DocumentCorners, actual: DocumentCorners?) =
+        assertArrayEquals(expected.motionValues(), actual!!.motionValues(), 1e-6)
+      assertNear(documentCorners, h.last().corners)
+      assertFalse(observations.last().moving)
+      val jump = DocumentCorners(DocumentPoint(.14, .14), DocumentPoint(.8, .2), DocumentPoint(.8, .8), DocumentPoint(.2, .8))
+      h.model.next = jump
+      val calls = h.model.calls.get()
+      send()
+      assertEquals(GuideDecision.CHALLENGING, observations.last().decision)
+      assertNear(documentCorners, h.last().corners)
+      assertNear(documentCorners, focus.last().corners)
+      send()
+      // The challenge asked for the next inference; a repeated jump is accepted.
+      assertEquals(calls + 2, h.model.calls.get())
+      assertEquals(GuideDecision.REPLACED, observations.last().decision)
+      assertNear(jump, h.last().corners)
+    }
+  }
+
+  @Test
   fun lowScoreDropsReliableFlowInsteadOfRetainingTheOldOutline() {
     Harness().use { h ->
       h.detector.flowMotionEnabled = true
@@ -348,7 +386,7 @@ class LiveDocumentDetectorTest {
   }
 
   @Test
-  fun pausedFramesAreClosedWithoutDecodingAndFailureNeedsRebind() {
+  fun pausedFramesAreClosedWithoutResultsAndFailureNeedsRebind() {
     val callbacks = mutableListOf<LiveDetectionResult>() // Accessed only on main.
     val detector = LiveDocumentDetector(instrumentation.targetContext, false) { callbacks.add(it) }
     try {
@@ -356,10 +394,17 @@ class LiveDocumentDetectorTest {
       detector.pacingEnabled = false
       detector.minCornerScore = 0.0
       instrumentation.runOnMainSync { detector.begin(false) }
+      // Every frame is read for focus evidence; a paused, failed or obsolete one publishes no result.
+      fun assertNoResult(frame: Frame, submit: () -> Unit) {
+        instrumentation.waitForIdleSync()
+        val before = callbacks.size
+        submit()
+        instrumentation.waitForIdleSync()
+        assertEquals(1, frame.closed.get())
+        assertEquals(before, callbacks.size)
+      }
       val paused = Frame()
-      detector.executor.submit { detector.analyze(paused.image) }.get(10, TimeUnit.SECONDS)
-      assertEquals(1, paused.closed.get())
-      assertEquals(0, paused.decoded.get())
+      assertNoResult(paused) { detector.executor.submit { detector.analyze(paused.image) }.get(10, TimeUnit.SECONDS) }
 
       instrumentation.runOnMainSync { detector.setEnabled(true) }
       // A model that ran before failing leaves a current generation behind.
@@ -372,9 +417,9 @@ class LiveDocumentDetectorTest {
       assertTrue(detector.hasFailed())
       assertEquals(UNAVAILABLE, callbacks.last().status)
       val suppressed = Frame(timestamp = 3)
-      detector.executor.submit { detector.analyze(suppressed.image) }.get(10, TimeUnit.SECONDS)
-      assertEquals(1, suppressed.closed.get())
-      assertEquals(0, suppressed.decoded.get())
+      assertNoResult(suppressed) {
+        detector.executor.submit { detector.analyze(suppressed.image) }.get(10, TimeUnit.SECONDS)
+      }
       // A frame the quality gate holds back leaves the failure reported.
       detector.frames.add(4, CameraFrameState(10_000_000, 0, outOfFocus = true))
       val unfocused = Frame(timestamp = 4)
@@ -394,9 +439,9 @@ class LiveDocumentDetectorTest {
       val obsoleteAnalyzer = detector.boundAnalyzer()
       instrumentation.runOnMainSync { detector.stop(); detector.begin(true) }
       val oldFrame = Frame()
-      detector.executor.submit { obsoleteAnalyzer.analyze(oldFrame.image) }.get(10, TimeUnit.SECONDS)
-      assertEquals(1, oldFrame.closed.get())
-      assertEquals(0, oldFrame.decoded.get())
+      assertNoResult(oldFrame) {
+        detector.executor.submit { obsoleteAnalyzer.analyze(oldFrame.image) }.get(10, TimeUnit.SECONDS)
+      }
     } finally {
       instrumentation.runOnMainSync { detector.close() }
       assertTrue(detector.executor.awaitTermination(15, TimeUnit.SECONDS))
@@ -1099,7 +1144,6 @@ class LiveDocumentDetectorTest {
     private val pixelColor: ((Int, Int) -> Int)? = null,
   ) {
     val closed = AtomicInteger()
-    val decoded = AtomicInteger()
     private val plane: ImageProxy.PlaneProxy = object : ImageProxy.PlaneProxy {
       // Padded rows ensure the native conversion honors rowStride.
       private val stride = frameWidth * pixelStride + 16
@@ -1125,7 +1169,6 @@ class LiveDocumentDetectorTest {
       override val rowStride get() = stride
       override val pixelStride get() = this@Frame.pixelStride
       override val buffer: ByteBuffer get() {
-        decoded.incrementAndGet()
         beforeDecode()
         if (fail) throw IllegalStateException("Intentional plane failure")
         return pixels
@@ -1164,7 +1207,6 @@ class LiveDocumentDetectorTest {
         "getFormat" -> PixelFormat.RGBA_8888
         "close" -> { closed.incrementAndGet(); null }
         "toBitmap" -> {
-          decoded.incrementAndGet()
           beforeDecode()
           if (fail) throw IllegalStateException("Intentional decoder failure")
           // ImageProxy.toBitmap delegates here; use the real CameraX RGBA converter.

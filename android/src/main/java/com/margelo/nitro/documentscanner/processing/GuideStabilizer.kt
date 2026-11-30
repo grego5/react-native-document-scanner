@@ -3,7 +3,7 @@ package com.margelo.nitro.documentscanner.processing
 import com.margelo.nitro.documentscanner.DocumentCorners
 
 internal data class GuideStabilizerConfig(
-  val algorithmVersion: Int = 2,
+  val algorithmVersion: Int = 3,
   val minFrameAreaFraction: Double = 0.03,
   val holdNs: Long = 400_000_000,
 
@@ -16,6 +16,8 @@ internal data class GuideInput(
   val height: Int,
   val sensorTimestampNs: Long,
   val arrivalNs: Long,
+  /** Framing may be moving; the default never holds back a candidate. */
+  val moving: Boolean = true,
 )
 
 internal enum class GuideTrackingStatus { SEARCHING, TRACKING, HELD }
@@ -54,7 +56,7 @@ internal class GuideStabilizer(config: GuideStabilizerConfig = GuideStabilizerCo
   fun retainTracked(input: GuideInput): GuideOutput? = call(input, true)
   private fun call(input: GuideInput, retain: Boolean): GuideOutput? {
     val v = native.updateNative(input.corners?.writeMotionValues(cornerScratch), input.width, input.height, input.sensorTimestampNs,
-      input.arrivalNs, retain, timingScratch) ?: return null
+      input.arrivalNs, input.moving, retain, timingScratch) ?: return null
     return GuideOutput(GuideTrackingStatus.entries[v[0].toInt()], GuideDecision.entries[v[1].toInt()],
       if (v.size == 12) v.motionCorners(4) else null, timingScratch[0], timingScratch[1], v[2].toInt(), v[3] != 0.0)
   }

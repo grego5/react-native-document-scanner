@@ -9,6 +9,9 @@ typedef struct {
   double x0, y0, x1, y1, x2, y2, x3, y3;
 } ScannerCorners;
 
+/// `guide::Decision::challenging`: the accepted outline was kept against a single-corner jump for this frame.
+FOUNDATION_EXPORT const NSInteger ScannerGuideDecisionChallenging;
+
 /// One shared-guide decision. Status: 0 searching, 1 tracking, 2 held. Decision
 /// follows the portable `guide::Decision` order.
 @interface ScannerGuideOutput : NSObject
@@ -32,7 +35,8 @@ typedef struct {
                                 width:(NSInteger)width
                                height:(NSInteger)height
                              sensorNs:(int64_t)sensorNs
-                            arrivalNs:(int64_t)arrivalNs NS_SWIFT_NAME(update(_:width:height:sensorNs:arrivalNs:));
+                            arrivalNs:(int64_t)arrivalNs
+                               moving:(BOOL)moving NS_SWIFT_NAME(update(_:width:height:sensorNs:arrivalNs:moving:));
 /// A flow-carried outline keeps the accepted guide; nil when it cannot.
 - (nullable ScannerGuideOutput *)retainCorners:(nullable const ScannerCorners *)corners
                                          width:(NSInteger)width
@@ -48,6 +52,11 @@ typedef struct {
                  speed:(double)speed
               hasSpeed:(BOOL)hasSpeed
            sourceWidth:(NSInteger)sourceWidth NS_SWIFT_NAME(keepScorePause(_:speed:hasSpeed:sourceWidth:));
+/// Whether framing may be moving, so the guide must not hold back a jumped corner.
++ (BOOL)jumpMotion:(double)speed
+          hasSpeed:(BOOL)hasSpeed
+       lostRegions:(NSInteger)lostRegions
+       sourceWidth:(NSInteger)sourceWidth NS_SWIFT_NAME(jumpMotion(_:hasSpeed:lostRegions:sourceWidth:));
 @end
 
 /// One flow measurement. Status follows the portable `motion::Status` order:

@@ -78,6 +78,7 @@ internal object LiveGuideTraceFormat {
     "focus",
     "drift",
     "acceleration",
+    "moving",
   )
 
   fun write(trace: LiveGuideTrace, out: Appendable) {
@@ -176,6 +177,7 @@ internal object LiveGuideTraceFormat {
           stabilizerNs = row.getValue("stabilizerNs").toLong(),
           guideEligible = row.getValue("guideEligible").toBooleanStrict(),
           trackingOnly = row.getValue("trackingOnly").toBooleanStrict(),
+          moving = row.getValue("moving").toBooleanStrict(),
         ))
         "capture" -> captures.add(LiveCornersCaptureEvent(
           arrivalNs = row.getValue("arrivalNs").toLong(),
@@ -244,6 +246,7 @@ internal object LiveGuideTraceFormat {
       if (index < fields.size) fields[index] else when (column) {
         "guideEligible" -> o.guideEligible
         "trackingOnly" -> o.trackingOnly
+        "moving" -> o.moving
         else -> MISSING
       }
     }.joinToString("\t")

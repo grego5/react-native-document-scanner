@@ -33,6 +33,8 @@ internal data class LiveDocumentObservation(
   val flowRetained: Boolean = false,
   /** Adaptive inference pause on a motion-eligible frame, not a cadence or blur skip. */
   val inferencePaused: Boolean = false,
+  /** The guide's jump-motion input: framing may be moving, so a jumped corner was not held back. */
+  val moving: Boolean = true,
 )
 
 /** Pixel-free metadata for every analysis frame, analyzed or skipped. Camera fields are null when the frame's capture

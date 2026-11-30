@@ -174,7 +174,7 @@ class SessionResourcesDeviceTest {
     assertEquals(session.directory, File(Uri.parse(rendered.thumbnailUri).path!!).parentFile)
     val shown = requireNotNull(PageThumbnails.cached(rendered.outputUri))
     session.remove(destination.image.resource).get(10, TimeUnit.SECONDS)
-    session.remove(destination.thumbnail.resource).get(10, TimeUnit.SECONDS)
+    session.remove(destination.thumbnail!!.resource).get(10, TimeUnit.SECONDS)
     assertNull(PageThumbnails.cached(rendered.outputUri))
     assertFalse(shown.isRecycled)
     val canvasBitmap = Bitmap.createBitmap(shown.width, shown.height, Bitmap.Config.ARGB_8888)
@@ -215,9 +215,9 @@ class SessionResourcesDeviceTest {
       DocumentRenderer.render(original, crossed, null, destination)
     }
     destination.image.resource.deleted.get(10, TimeUnit.SECONDS)
-    destination.thumbnail.resource.deleted.get(10, TimeUnit.SECONDS)
+    destination.thumbnail!!.resource.deleted.get(10, TimeUnit.SECONDS)
     assertFalse(destination.image.file.exists())
-    assertFalse(destination.thumbnail.file.exists())
+    assertFalse(destination.thumbnail!!.file.exists())
     session.lease(original).use { assertEquals("source", it.file.readText()) }
   }
 }

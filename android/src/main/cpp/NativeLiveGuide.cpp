@@ -16,10 +16,11 @@ local_ref<NativeLiveGuide::jhybriddata> NativeLiveGuide::initHybrid(alias_ref<jh
   return makeCxxInstance();
 }
 local_ref<JArrayDouble> NativeLiveGuide::updateNative(alias_ref<JArrayDouble> q, jint w, jint h, jlong sensor,
-                                                      jlong arrival, jboolean retain, alias_ref<JArrayLong> times) {
+                                                      jlong arrival, jboolean moving, jboolean retain,
+                                                      alias_ref<JArrayLong> times) {
   if (!times || times->size() != 2)
     throw std::invalid_argument("Invalid guide metadata.");
-  guide::Input input{q ? std::optional{corners(q)} : std::nullopt, w, h, sensor, arrival};
+  guide::Input input{q ? std::optional{corners(q)} : std::nullopt, w, h, sensor, arrival, moving != JNI_FALSE};
   auto result = retain ? guide_.retain(input) : std::optional{guide_.update(input)};
   if (!result)
     return nullptr;
@@ -40,6 +41,7 @@ local_ref<JArrayDouble> NativeLiveGuide::updateNative(alias_ref<JArrayDouble> q,
 void NativeLiveGuide::registerNatives() {
   registerHybrid({makeNativeMethod("scoreRejectedNative", scoreRejectedNative),
                   makeNativeMethod("keepScorePauseNative", keepScorePauseNative),
+                  makeNativeMethod("jumpMotionNative", jumpMotionNative),
                   makeNativeMethod("initHybrid", initHybrid),
                   makeNativeMethod("configureNative", NativeLiveGuide::configureNative),
                   makeNativeMethod("resetNative", NativeLiveGuide::resetNative),

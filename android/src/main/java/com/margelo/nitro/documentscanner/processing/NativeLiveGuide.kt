@@ -16,10 +16,12 @@ internal class NativeLiveGuide : AutoCloseable {
   @DoNotStrip external fun configureNative(area: Double, hold: Long)
   @DoNotStrip external fun resetNative()
   @DoNotStrip external fun updateNative(corners: DoubleArray?, width: Int, height: Int, sensor: Long, arrival: Long,
-    retain: Boolean, metadata: LongArray): DoubleArray?
+    moving: Boolean, retain: Boolean, metadata: LongArray): DoubleArray?
   companion object {
     init { ReactNativeDocumentScannerOnLoad.initializeNative() }
     @JvmStatic @DoNotStrip external fun scoreRejectedNative(score: Double, hasScore: Boolean, minimum: Double): Boolean
     @JvmStatic @DoNotStrip external fun keepScorePauseNative(current: Boolean, speed: Double, measured: Boolean, width: Int): Boolean
+    /** Whether framing may be moving, so live guidance must not hold back a jumped corner. */
+    @JvmStatic @DoNotStrip external fun jumpMotionNative(speed: Double, measured: Boolean, lostRegions: Int, width: Int): Boolean
   }
 }

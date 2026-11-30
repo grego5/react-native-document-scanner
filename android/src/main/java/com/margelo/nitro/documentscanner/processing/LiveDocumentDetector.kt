@@ -564,9 +564,16 @@ internal class LiveDocumentDetector(
         val predicted = flowRegion?.let { pageMotion.warp(it, trackedRegionSensorNs, sensorTimestampNs) }
         stabilizer.retainTracked(GuideInput(predicted, width, height, sensorTimestampNs, startedAt))
       } else null
+      // Measured independently of pacing, so a jumped corner is held back alike on every cadence.
+      val jumpMoving = NativeLiveGuide.jumpMotionNative(estimate?.speedPxPerSecond ?: 0.0,
+        estimate?.status == FlowMotionStatus.MEASURED && estimate.speedPxPerSecond != null, estimate?.lostRegions ?: 0,
+        estimate?.sourceWidth ?: width)
       val validated = stabilizer.update(
-        GuideInput(candidate?.corners, width, height, sensorTimestampNs, startedAt),
+        GuideInput(candidate?.corners, width, height, sensorTimestampNs, startedAt, jumpMoving),
       )
+      // A held-back single-corner jump: the accepted outline stays, and the next frame asks the model again.
+      val challenged = validated.decision == GuideDecision.CHALLENGING
+      if (challenged) inferenceWanted = true
       // Keep the validation decision in the trace; flow retention is not a model confirmation.
       val flowRetained = flowHeld != null && validated.status != GuideTrackingStatus.TRACKING
       val output = if (flowRetained) validated.copy(status = GuideTrackingStatus.TRACKING) else validated
@@ -578,15 +585,15 @@ internal class LiveDocumentDetector(
           prediction?.corners, score, output.status, output.decision, output.chainLength, output.expiredBeforeInput,
           output.accepted, output.acceptanceId, output.holdDeadlineNs, preprocessingMs, inferenceMs,
           stabilizerNs,
-          guideEligible = !scoreRejected, flowRetained = flowRetained,
+          guideEligible = !scoreRejected, flowRetained = flowRetained, moving = jumpMoving,
         ))
       }
-      val focusCorners = if (flowRetained) output.accepted else candidate?.corners
+      val focusCorners = if (flowRetained || challenged) output.accepted else candidate?.corners
       val focusConfirmed = output.status == GuideTrackingStatus.TRACKING
       postFocusCandidate(token, startedAt, LiveFocusCandidate(focusCorners, sourceTransform, width, height,
         focusConfirmed, sensorTimestampNs, spot(image, focusCorners.takeIf { focusConfirmed }, sensorTimestampNs)))
       tracking = output.status != GuideTrackingStatus.SEARCHING
-      if (!flowRetained) {
+      if (!flowRetained && !challenged) {
         if (output.status == GuideTrackingStatus.TRACKING) {
           adaptivePolicy.reference(output.accepted)
           if (adaptive) adaptivePolicy.confirmed()

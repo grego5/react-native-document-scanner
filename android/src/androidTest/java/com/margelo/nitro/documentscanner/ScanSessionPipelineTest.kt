@@ -90,7 +90,7 @@ class ScanSessionPipelineTest {
     worker.drain()
     assertEquals(2, outputs.size)
     resources.lease(first.image).use { assertTrue(it.file.isFile) }
-    resources.lease(first.thumbnail).use { assertTrue(it.file.isFile) }
+    resources.lease(first.thumbnail!!).use { assertTrue(it.file.isFile) }
     resources.lease(original).use { assertArrayEquals(originalBytes, it.file.readBytes()) }
     resources.lease(frame).use { assertArrayEquals(frameBytes, it.file.readBytes()) }
 
@@ -119,7 +119,7 @@ class ScanSessionPipelineTest {
         // Exercise renderer's actual partial-output cleanup on invalid geometry, not a fake exception.
         val corners = if (fail) key.corners.copy(topLeft = DocumentPoint(Double.NaN, 0.0)) else key.corners
         val result = DocumentRenderer.render(original, corners, key.options, destination)
-        return ScanPage.Artifact(destination.image.resource, destination.thumbnail.resource,
+        return ScanPage.Artifact(destination.image.resource, destination.thumbnail!!.resource,
           result.width, result.height, result.validContentPolygon.toList()).also { outputs.add(it) }
       }
       override fun close() {}

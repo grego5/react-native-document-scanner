@@ -16,7 +16,7 @@ internal object LiveGuideTraceReplay {
       if (previous != null && !sameHistory(previous!!, o)) stabilizer.reset()
       previous = o
       val input = GuideInput(o.rawCorners.takeIf { o.guideEligible || o.trackingOnly }, o.width, o.height,
-        o.sensorTimestampNs, o.arrivalNs)
+        o.sensorTimestampNs, o.arrivalNs, o.moving)
       if (o.trackingOnly) stabilizer.retainTracked(input) ?: stabilizer.update(input.copy(corners = null))
       else stabilizer.update(input)
     } }
