@@ -28,6 +28,9 @@ class TextFramesTest {
     assertEquals("focused", ring.sharpest(7L)!!.image)
     // A capture looks at the sharpest kept frame of any focus.
     assertEquals("sharp", ring.sharpest()!!.image)
+    assertEquals("middle", ring.sharpestAfter(10 * ms)!!.image)
+    assertEquals("focused", ring.sharpestAfter(20 * ms)!!.image)
+    assertNull(ring.sharpestAfter(30 * ms))
     // Frames older than the window behind the newest go.
     ring.add(FrameRing.Entry(1500 * ms, 2.0, 7L, "late"))
     assertNull(ring.sharpest(0L))

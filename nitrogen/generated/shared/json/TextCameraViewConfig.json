@@ -10,6 +10,7 @@
     "guide": true,
     "tapToFocus": true,
     "focusLock": true,
+    "initialFocusDistanceCm": true,
     "zoom": true,
     "torch": true,
     "analysisFrameWidth": true,

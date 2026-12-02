@@ -26,6 +26,8 @@ namespace margelo::nitro::documentscanner {
       prototype.registerHybridSetter("tapToFocus", &HybridTextCameraViewSpec::setTapToFocus);
       prototype.registerHybridGetter("focusLock", &HybridTextCameraViewSpec::getFocusLock);
       prototype.registerHybridSetter("focusLock", &HybridTextCameraViewSpec::setFocusLock);
+      prototype.registerHybridGetter("initialFocusDistanceCm", &HybridTextCameraViewSpec::getInitialFocusDistanceCm);
+      prototype.registerHybridSetter("initialFocusDistanceCm", &HybridTextCameraViewSpec::setInitialFocusDistanceCm);
       prototype.registerHybridGetter("zoom", &HybridTextCameraViewSpec::getZoom);
       prototype.registerHybridSetter("zoom", &HybridTextCameraViewSpec::setZoom);
       prototype.registerHybridGetter("torch", &HybridTextCameraViewSpec::getTorch);

@@ -100,6 +100,16 @@ internal class FocusCycle {
     return why
   }
 
+  /** Retry an ended focus attempt when the user explicitly requests a capture. */
+  fun retryEnded(why: String): Boolean {
+    if (!ended) return false
+    pending = why
+    ended = false
+    wasSharp = false
+    corrected = false
+    return true
+  }
+
   fun pressFocus(lens: Lens, print: Print): PressFocus = when {
     needsScan || lens == Lens.SCANNING -> PressFocus.WORKING
     ended -> PressFocus.UNCONFIRMED

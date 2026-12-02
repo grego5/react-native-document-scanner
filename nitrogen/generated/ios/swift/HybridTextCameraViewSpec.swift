@@ -16,6 +16,7 @@ public protocol HybridTextCameraViewSpec_protocol: HybridObject, HybridView {
   var guide: TextGuide? { get set }
   var tapToFocus: Bool? { get set }
   var focusLock: Bool? { get set }
+  var initialFocusDistanceCm: Double? { get set }
   var zoom: Double? { get set }
   var torch: TextTorchMode? { get set }
   var analysisFrameWidth: Double? { get set }

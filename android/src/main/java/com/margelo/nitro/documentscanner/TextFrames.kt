@@ -35,6 +35,9 @@ internal class FrameRing<T : Any>(private val capacity: Int = CAPACITY, private 
    * one the lens rendered best, whichever focus it came under. */
   fun sharpest(): Entry<T>? = entries.maxByOrNull { it.sharpness }
 
+  /** The sharpest kept frame after [afterNs]; null without one. */
+  fun sharpestAfter(afterNs: Long): Entry<T>? = entries.filter { it.sensorNs > afterNs }.maxByOrNull { it.sharpness }
+
   fun clear() = entries.clear()
 
   companion object {

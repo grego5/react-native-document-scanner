@@ -40,6 +40,8 @@ final class HybridTextCameraView: HybridTextCameraViewSpec, TextSessionCamera, @
   /// Android only.
   var focusLock: Bool? = nil
   /// Android only.
+  var initialFocusDistanceCm: Double? = nil
+  /// Android only.
   var zoom: Double? = nil
   var torch: TextTorchMode? = nil
   var analysisFrameWidth: Double? = nil

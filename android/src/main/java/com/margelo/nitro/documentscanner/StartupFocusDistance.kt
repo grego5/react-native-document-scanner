@@ -2,11 +2,10 @@ package com.margelo.nitro.documentscanner
 
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
-import androidx.camera.camera2.interop.Camera2Interop
-import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.camera2.interop.applyCamera2InteropAsync
+import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.CameraControl
-import androidx.camera.core.Preview
+import androidx.camera.core.SessionConfig
 
 /** A diopter seed is meaningful only on a calibrated or approximately calibrated adjustable lens. */
 internal fun startupFocusDistance(characteristics: CameraCharacteristics, requested: Float): Float? {
@@ -15,7 +14,7 @@ internal fun startupFocusDistance(characteristics: CameraCharacteristics, reques
     calibration != CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_APPROXIMATE) return null
   val modes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
   if (modes?.contains(CaptureRequest.CONTROL_AF_MODE_OFF) != true ||
-    characteristics.availableCaptureRequestKeys?.contains(CaptureRequest.LENS_FOCUS_DISTANCE) != true) return null
+    CaptureRequest.LENS_FOCUS_DISTANCE !in characteristics.availableCaptureRequestKeys) return null
   val maximum = characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
     ?.takeIf { it.isFinite() && it > 0f } ?: return null
   return requested.coerceIn(0f, maximum)
@@ -32,10 +31,10 @@ internal fun CameraControl.clearStartupFocus() = applyCamera2InteropAsync {
 }
 
 /** Bind in single-shot mode from the first request. With no trigger, the lens stays idle. */
-@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
-internal fun Preview.Builder.singleShotFocus(enabled: Boolean): Preview.Builder {
-  if (enabled) Camera2Interop.Extender(this)
-    .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+internal fun SessionConfig.Builder.singleShotFocus(enabled: Boolean): SessionConfig.Builder {
+  if (enabled) camera2Interop {
+    setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+  }
   return this
 }
 

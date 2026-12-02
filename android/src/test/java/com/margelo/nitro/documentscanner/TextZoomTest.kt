@@ -77,4 +77,17 @@ class TextZoomTest {
     assertNull(zoom.settled)
     assertTrue(zoom.request(2f) != null)
   }
+
+  @Test fun alreadyAtSettlesImmediatelyOnFreshBindWithoutARequest() {
+    assertTrue(zoom.alreadyAt(1f))
+    assertEquals(1f, zoom.settled!!, 0f)
+    assertEquals(Long.MIN_VALUE, zoom.readFromNs)
+    assertNull(zoom.request(1f))
+    assertFalse(zoom.alreadyAt(1f))
+    val next = zoom.request(2f)!!
+    assertNull(zoom.settled)
+    assertEquals(Long.MAX_VALUE, zoom.readFromNs)
+    assertTrue(zoom.settle(next, fallbackFromNs = 300))
+    assertEquals(2f, zoom.settled!!, 0f)
+  }
 }

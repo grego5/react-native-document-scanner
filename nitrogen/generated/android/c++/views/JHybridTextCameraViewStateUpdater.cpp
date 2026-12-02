@@ -84,6 +84,11 @@ void JHybridTextCameraViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCla
     hybridView->setFocusLock(newProps->focusLock.get());
   }
   if (oldProps == nullptr
+        ? newProps->initialFocusDistanceCm.isProvided()
+        : !newProps->initialFocusDistanceCm.hasSameValue(oldProps->initialFocusDistanceCm)) {
+    hybridView->setInitialFocusDistanceCm(newProps->initialFocusDistanceCm.get());
+  }
+  if (oldProps == nullptr
         ? newProps->zoom.isProvided()
         : !newProps->zoom.hasSameValue(oldProps->zoom)) {
     hybridView->setZoom(newProps->zoom.get());

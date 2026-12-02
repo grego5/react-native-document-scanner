@@ -47,8 +47,7 @@ internal class FocusBoxOverlay(context: Context) : View(context) {
 
   /** The focus region as preview fractions (x, y, width, height), or null to hide it; [centred] hides it too. */
   fun show(box: FloatArray?, centred: Boolean) {
-    val visible = box != null && !centred
-    show(if (visible) box!![0] else dotX, if (visible) box!![1] else dotY, visible)
+    if (box != null && !centred) show(box[0], box[1], true) else show(dotX, dotY, false)
   }
 
   /** Shows or hides the focus dot at preview fractions ([x], [y]) without allocating a box array. */

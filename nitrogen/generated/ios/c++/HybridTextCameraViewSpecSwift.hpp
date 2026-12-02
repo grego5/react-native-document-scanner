@@ -144,6 +144,13 @@ namespace margelo::nitro::documentscanner {
     inline void setFocusLock(std::optional<bool> focusLock) noexcept override {
       _swiftPart.setFocusLock(focusLock);
     }
+    inline std::optional<double> getInitialFocusDistanceCm() noexcept override {
+      auto __result = _swiftPart.getInitialFocusDistanceCm();
+      return __result;
+    }
+    inline void setInitialFocusDistanceCm(std::optional<double> initialFocusDistanceCm) noexcept override {
+      _swiftPart.setInitialFocusDistanceCm(initialFocusDistanceCm);
+    }
     inline std::optional<double> getZoom() noexcept override {
       auto __result = _swiftPart.getZoom();
       return __result;
