@@ -2,6 +2,32 @@ import type { HybridObject } from 'react-native-nitro-modules'
 import type { ScannerFailure } from './ScannerFailure'
 import type { TextCapture, TextScanStatus } from './TextCamera.nitro'
 
+export type TextScript = 'latin' | 'chinese' | 'devanagari' | 'japanese' | 'korean'
+export type TextRecognitionLevel = 'fast' | 'accurate'
+
+export interface AndroidTextRecognitionOptions {
+  /** ML Kit script model. Default 'latin'. Non-Latin models must be bundled (see Gradle). */
+  script?: TextScript
+}
+
+export interface IosTextRecognitionOptions {
+  /** Vision `recognitionLanguages`, BCP-47, in priority order. Default: Vision's own default. */
+  languages?: string[]
+  /** Vision `recognitionLevel`. Default 'accurate'. */
+  recognitionLevel?: TextRecognitionLevel
+  /** Vision `usesLanguageCorrection`. Default false, so codes and serials are read as printed. */
+  languageCorrection?: boolean
+}
+
+export interface TextRecognitionOptions {
+  android?: AndroidTextRecognitionOptions
+  ios?: IosTextRecognitionOptions
+}
+
+export interface TextSessionOptions {
+  recognition?: TextRecognitionOptions
+}
+
 /** Full immutable session state; `version` sequences native changes. */
 export interface TextSessionSnapshot {
   readonly version: number

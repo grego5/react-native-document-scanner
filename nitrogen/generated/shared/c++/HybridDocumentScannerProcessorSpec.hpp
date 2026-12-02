@@ -19,6 +19,8 @@ namespace margelo::nitro::documentscanner { class HybridScanSessionSpec; }
 namespace margelo::nitro::documentscanner { struct ScannerFailure; }
 // Forward declaration of `HybridTextSessionSpec` to properly resolve imports.
 namespace margelo::nitro::documentscanner { class HybridTextSessionSpec; }
+// Forward declaration of `TextSessionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextSessionOptions; }
 // Forward declaration of `SampleFolder` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct SampleFolder; }
 
@@ -27,6 +29,8 @@ namespace margelo::nitro::documentscanner { struct SampleFolder; }
 #include "ScannerFailure.hpp"
 #include <variant>
 #include "HybridTextSessionSpec.hpp"
+#include "TextSessionOptions.hpp"
+#include <optional>
 #include <NitroModules/Promise.hpp>
 #include "SampleFolder.hpp"
 #include <string>
@@ -63,7 +67,7 @@ namespace margelo::nitro::documentscanner {
     public:
       // Methods
       virtual std::variant<std::shared_ptr<HybridScanSessionSpec>, ScannerFailure> createSessionResult() = 0;
-      virtual std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> createTextSessionResult() = 0;
+      virtual std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> createTextSessionResult(const std::optional<TextSessionOptions>& options) = 0;
       virtual std::shared_ptr<Promise<std::variant<bool, ScannerFailure>>> waitForCornerDetectionModelResult() = 0;
       virtual std::shared_ptr<Promise<std::variant<ScannerFailure, SampleFolder>>> pickSampleFolderResult() = 0;
       virtual SampleFolder getSampleFolder() = 0;

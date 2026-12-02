@@ -13,6 +13,20 @@ def reactNativeArchitectures() {
   return value ? value.split(',') : ['arm64-v8a']
 }
 
+def mlKitTextVersion = '16.0.1'
+def optionalTextScriptArtifacts = [
+  chinese   : "com.google.mlkit:text-recognition-chinese:${mlKitTextVersion}",
+  devanagari: "com.google.mlkit:text-recognition-devanagari:${mlKitTextVersion}",
+  japanese  : "com.google.mlkit:text-recognition-japanese:${mlKitTextVersion}",
+  korean    : "com.google.mlkit:text-recognition-korean:${mlKitTextVersion}",
+]
+def requestedTextScripts = (project.findProperty('documentScanner.textScripts')?.toString() ?: '')
+  .split(',')
+  .collect { it.trim().toLowerCase(Locale.ROOT) }
+  .findAll { optionalTextScriptArtifacts.containsKey(it) }
+  .unique()
+def bundledTextScripts = (['latin'] + requestedTextScripts).unique()
+
 android {
   namespace 'com.margelo.nitro.documentscanner'
   // Opt-in release instrumentation for measurements; ordinary device checks stay debug.
@@ -24,6 +38,7 @@ android {
     targetSdkVersion safeExtGet('targetSdkVersion', 36)
     testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     consumerProguardFiles 'consumer-rules.pro'
+    buildConfigField 'String', 'BUNDLED_TEXT_SCRIPTS', "\"${bundledTextScripts.join(',')}\""
     externalNativeBuild {
       cmake {
         cppFlags '-std=c++20 -frtti -fexceptions'
@@ -70,6 +85,7 @@ android {
 
   buildFeatures {
     prefab true
+    buildConfig true
   }
 
   externalNativeBuild {
@@ -107,7 +123,10 @@ dependencies {
   implementation "org.opencv:opencv:${openCvVersion}"
   implementation 'com.google.ai.edge.litert:litert:1.4.2'
   // Bundled Latin text recognition for TextCamera; needs no Play Services download.
-  implementation 'com.google.mlkit:text-recognition:16.0.1'
+  implementation "com.google.mlkit:text-recognition:${mlKitTextVersion}"
+  requestedTextScripts.each { script ->
+    implementation optionalTextScriptArtifacts[script]
+  }
 }
 
 tasks.register('verifyDocCornerModelAsset') {

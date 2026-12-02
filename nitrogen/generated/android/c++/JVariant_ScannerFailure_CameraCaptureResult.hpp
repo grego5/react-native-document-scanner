@@ -16,15 +16,15 @@
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
-#include "JCameraCaptureResult.hpp"
 #include <string>
+#include <optional>
+#include "JCameraCaptureResult.hpp"
 #include "ScanSessionSnapshot.hpp"
 #include "JScanSessionSnapshot.hpp"
 #include <vector>
 #include "ScanPageMetadata.hpp"
 #include <unordered_map>
 #include "JScanPageMetadata.hpp"
-#include <optional>
 #include "DocumentAnalysis.hpp"
 #include "JDocumentAnalysis.hpp"
 #include "DocumentCandidate.hpp"

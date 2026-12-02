@@ -17,6 +17,18 @@ namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
 namespace margelo::nitro::documentscanner { class HybridTextSessionSpec; }
 // Forward declaration of `SampleFolder` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct SampleFolder; }
+// Forward declaration of `TextSessionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextSessionOptions; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
 
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
@@ -27,6 +39,8 @@ namespace margelo::nitro::documentscanner { struct SampleFolder; }
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
+#include <string>
+#include <optional>
 #include "HybridTextSessionSpec.hpp"
 #include "JVariant_HybridTextSessionSpec_ScannerFailure.hpp"
 #include "JHybridTextSessionSpec.hpp"
@@ -36,9 +50,20 @@ namespace margelo::nitro::documentscanner { struct SampleFolder; }
 #include "SampleFolder.hpp"
 #include "JVariant_ScannerFailure_SampleFolder.hpp"
 #include "JSampleFolder.hpp"
-#include <string>
-#include <optional>
 #include "JVariant_String_ScannerFailure.hpp"
+#include "TextSessionOptions.hpp"
+#include "JTextSessionOptions.hpp"
+#include "TextRecognitionOptions.hpp"
+#include "JTextRecognitionOptions.hpp"
+#include "AndroidTextRecognitionOptions.hpp"
+#include "JAndroidTextRecognitionOptions.hpp"
+#include "TextScript.hpp"
+#include "JTextScript.hpp"
+#include "IosTextRecognitionOptions.hpp"
+#include "JIosTextRecognitionOptions.hpp"
+#include <vector>
+#include "TextRecognitionLevel.hpp"
+#include "JTextRecognitionLevel.hpp"
 
 namespace margelo::nitro::documentscanner {
 
@@ -78,9 +103,9 @@ namespace margelo::nitro::documentscanner {
     auto __result = method(_javaPart);
     return __result->toCpp();
   }
-  std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> JHybridDocumentScannerProcessorSpec::createTextSessionResult() {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JVariant_HybridTextSessionSpec_ScannerFailure>()>("createTextSessionResult");
-    auto __result = method(_javaPart);
+  std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> JHybridDocumentScannerProcessorSpec::createTextSessionResult(const std::optional<TextSessionOptions>& options) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JVariant_HybridTextSessionSpec_ScannerFailure>(jni::alias_ref<JTextSessionOptions> /* options */)>("createTextSessionResult");
+    auto __result = method(_javaPart, options.has_value() ? JTextSessionOptions::fromCpp(options.value()) : nullptr);
     return __result->toCpp();
   }
   std::shared_ptr<Promise<std::variant<bool, ScannerFailure>>> JHybridDocumentScannerProcessorSpec::waitForCornerDetectionModelResult() {

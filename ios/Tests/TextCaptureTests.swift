@@ -1,4 +1,5 @@
 import CoreGraphics
+import Vision
 import XCTest
 @testable import ReactNativeDocumentScanner
 
@@ -105,7 +106,7 @@ final class TextCaptureTests: XCTestCase {
     let work = TextCaptureWork()
     let reads = Reads()
     let word = word
-    work.recognize = { crop in
+    work.recognizeCapture = { crop, _, _ in
       let id = Int(crop.bytes[0])
       reads.ids.append(id)
       guard let words = texts[id] else { throw NSError(domain: "test", code: 1) }
@@ -301,6 +302,138 @@ final class TextCaptureTests: XCTestCase {
     camera.done?(TextCapture(uri: "data:late", width: 4, height: 2, region: region, words: []), nil)
     XCTAssertNil(try session.getSnapshot().capture)
     XCTAssertTrue(try session.getSnapshot().closed)
+  }
+
+  func testRecognitionRequestDefaultsMatchExistingBehavior() {
+    let baseline = VNRecognizeTextRequest()
+    let request = makeTextRecognitionRequest(config: .default)
+    XCTAssertEqual(request.recognitionLevel, .accurate)
+    XCTAssertFalse(request.usesLanguageCorrection)
+    XCTAssertEqual(request.recognitionLanguages, baseline.recognitionLanguages)
+  }
+
+  func testRecognitionRequestAppliesConfiguredOptions() {
+    let config = TextRecognitionConfig(
+      languages: ["he-IL", "en-US"],
+      recognitionLevel: .fast,
+      languageCorrection: true
+    )
+    let request = makeTextRecognitionRequest(config: config)
+    XCTAssertEqual(request.recognitionLevel, .fast)
+    XCTAssertTrue(request.usesLanguageCorrection)
+    XCTAssertEqual(request.recognitionLanguages, ["he-IL", "en-US"])
+  }
+
+  func testResolveRecognitionConfigDefaultsAndEmptyLanguagesAndIgnoresAndroid() {
+    for options in [
+      nil,
+      TextSessionOptions(recognition: nil),
+      TextSessionOptions(recognition: TextRecognitionOptions(
+        android: AndroidTextRecognitionOptions(script: .chinese),
+        ios: IosTextRecognitionOptions(languages: [], recognitionLevel: nil, languageCorrection: nil)
+      )),
+    ] {
+      switch resolveTextRecognitionConfig(options) {
+      case .ready(let config):
+        XCTAssertEqual(config, .default)
+      case .failed(let failure):
+        XCTFail("Unexpected failure: \(failure.code)")
+      }
+    }
+  }
+
+  func testResolveRecognitionConfigAcceptsSupportedLanguagesAndChecksChosenLevel() {
+    var observedLevel: VNRequestTextRecognitionLevel?
+    let options = TextSessionOptions(recognition: TextRecognitionOptions(
+      android: nil,
+      ios: IosTextRecognitionOptions(
+        languages: ["fr-fr", "EN-us"],
+        recognitionLevel: .fast,
+        languageCorrection: true
+      )
+    ))
+    let result = resolveTextRecognitionConfig(options) { request in
+      observedLevel = request.recognitionLevel
+      return ["en-US", "fr-FR", "de-DE"]
+    }
+    XCTAssertEqual(observedLevel, .fast)
+    switch result {
+    case .ready(let config):
+      // Case-insensitive BCP 47 match emits Vision's canonical spelling in the caller's priority order.
+      XCTAssertEqual(config.languages, ["fr-FR", "en-US"])
+      XCTAssertEqual(config.recognitionLevel, .fast)
+      XCTAssertTrue(config.languageCorrection)
+    case .failed(let failure):
+      XCTFail("Unexpected failure: \(failure.code)")
+    }
+  }
+
+  func testResolveRecognitionConfigRejectsUnsupportedLanguagesWithMessage() {
+    let options = TextSessionOptions(recognition: TextRecognitionOptions(
+      android: nil,
+      ios: IosTextRecognitionOptions(
+        languages: ["en-US", "xx-ZZ", "yy-WW"],
+        recognitionLevel: .accurate,
+        languageCorrection: false
+      )
+    ))
+    let result = resolveTextRecognitionConfig(options) { _ in ["en-US", "fr-FR"] }
+    switch result {
+    case .ready:
+      XCTFail("Expected unsupported language tags to fail")
+    case .failed(let failure):
+      XCTAssertEqual(failure.code, .inputUnsupported)
+      let message = failure.message ?? ""
+      XCTAssertTrue(message.contains("xx-ZZ"), "Expected message to list xx-ZZ: \(message)")
+      XCTAssertTrue(message.contains("yy-WW"), "Expected message to list yy-WW: \(message)")
+      XCTAssertFalse(message.contains("en-US"), "Supported tag should not be listed as rejected: \(message)")
+    }
+  }
+
+  func testSwitchingRecognitionConfigInvalidatesReadCacheWhileKeepingFrames() {
+    let work = TextCaptureWork()
+    var calls: [TextRecognitionConfig] = []
+    let word = word
+    work.recognizeCapture = { _, _, config in
+      calls.append(config)
+      return config.recognitionLevel == .fast ? [word("fast")] : [word("accurate")]
+    }
+    work.encode = { crop in "data:\(crop.bytes[0])" }
+    work.keep(frame(1, time: 0, sharpness: 5), target: target())
+
+    let accurate = Results()
+    work.enqueue(pending(deadline: 10, accurate), target: target(), now: 0)
+    XCTAssertEqual(accurate.taken.first?.words.map(\.text), ["accurate"])
+
+    let fast = Results()
+    let fastConfig = TextRecognitionConfig(languages: nil, recognitionLevel: .fast, languageCorrection: false)
+    work.setRecognition(fastConfig)
+    work.enqueue(pending(deadline: 10, fast), target: target(), now: 0)
+    XCTAssertEqual(fast.taken.first?.words.map(\.text), ["fast"])
+    XCTAssertEqual(calls, [.default, fastConfig])
+  }
+
+  func testProcessorCreateTextSessionValidatesLanguagesAndStoresConfig() throws {
+    let processor = HybridDocumentScannerProcessor()
+    // Default options succeed with default recognition config.
+    let defaultResult = try processor.createTextSessionResult(options: nil)
+    guard case .first(let defaultSpec) = defaultResult,
+          let defaultSession = defaultSpec as? HybridTextSession else {
+      return XCTFail("Expected default createTextSessionResult to succeed")
+    }
+    XCTAssertEqual(defaultSession.recognition, .default)
+
+    // Unknown language tag fails with input/unsupported and lists the rejected tag.
+    let badOptions = TextSessionOptions(recognition: TextRecognitionOptions(
+      android: nil,
+      ios: IosTextRecognitionOptions(languages: ["xx-INVALID"], recognitionLevel: .accurate, languageCorrection: false)
+    ))
+    let badResult = try processor.createTextSessionResult(options: badOptions)
+    guard case .second(let failure) = badResult else {
+      return XCTFail("Expected unsupported language tag to fail")
+    }
+    XCTAssertEqual(failure.code, .inputUnsupported)
+    XCTAssertTrue((failure.message ?? "").contains("xx-INVALID"))
   }
 
   private func waitUntil(_ message: String, timeout: TimeInterval = 20, _ condition: () -> Bool) {

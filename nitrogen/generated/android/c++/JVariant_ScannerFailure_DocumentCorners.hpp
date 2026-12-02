@@ -16,6 +16,8 @@
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
+#include <string>
+#include <optional>
 #include "JDocumentCorners.hpp"
 #include "DocumentPoint.hpp"
 #include "JDocumentPoint.hpp"

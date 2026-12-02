@@ -120,6 +120,9 @@ namespace margelo::nitro::documentscanner {
         case ScannerErrorCode::INPUT_INVALID:
           static const auto fieldINPUT_INVALID = clazz->getStaticField<JScannerErrorCode>("INPUT_INVALID");
           return clazz->getStaticFieldValue(fieldINPUT_INVALID);
+        case ScannerErrorCode::INPUT_UNSUPPORTED:
+          static const auto fieldINPUT_UNSUPPORTED = clazz->getStaticField<JScannerErrorCode>("INPUT_UNSUPPORTED");
+          return clazz->getStaticFieldValue(fieldINPUT_UNSUPPORTED);
         case ScannerErrorCode::CAMERA_ANALYSIS_SLOW:
           static const auto fieldCAMERA_ANALYSIS_SLOW = clazz->getStaticField<JScannerErrorCode>("CAMERA_ANALYSIS_SLOW");
           return clazz->getStaticFieldValue(fieldCAMERA_ANALYSIS_SLOW);

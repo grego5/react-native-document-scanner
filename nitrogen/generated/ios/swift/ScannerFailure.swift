@@ -18,12 +18,30 @@ public extension ScannerFailure {
   /**
    * Create a new instance of `ScannerFailure`.
    */
-  init(code: ScannerErrorCode) {
-    self.init(code)
+  init(code: ScannerErrorCode, message: String?) {
+    self.init(code, { () -> bridge.std__optional_std__string_ in
+      if let __unwrappedValue = message {
+        return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
+      } else {
+        return .init()
+      }
+    }())
   }
 
   @inline(__always)
   var code: ScannerErrorCode {
     return self.__code
+  }
+  
+  @inline(__always)
+  var message: String? {
+    return { () -> String? in
+      if bridge.has_value_std__optional_std__string_(self.__message) {
+        let __unwrapped = bridge.get_std__optional_std__string_(self.__message)
+        return String(__unwrapped)
+      } else {
+        return nil
+      }
+    }()
   }
 }

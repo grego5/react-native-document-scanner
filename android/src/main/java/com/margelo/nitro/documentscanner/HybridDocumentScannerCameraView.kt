@@ -242,7 +242,7 @@ open class HybridDocumentScannerCameraView(
 
   private fun onAnalysisSlow() {
     if (!disposed && props.active && boundCamera != null) {
-      onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_ANALYSIS_SLOW))
+      onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_ANALYSIS_SLOW, null))
     }
   }
   /** Feeds one binding's frame exposure and autofocus state to blur gating; runs on a camera thread. In-flight

@@ -8,6 +8,8 @@
 #pragma once
 
 // Forward declarations of C++ defined types
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
 // Forward declaration of `AutofocusState` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class AutofocusState; }
 // Forward declaration of `CameraCaptureResult` to properly resolve imports.
@@ -76,6 +78,8 @@ namespace margelo::nitro::documentscanner { enum class ImageFit; }
 namespace margelo::nitro::documentscanner { struct ImageOutputOptions; }
 // Forward declaration of `ImagePagerDirection` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ImagePagerDirection; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
 // Forward declaration of `PageThumbnailResizeMode` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class PageThumbnailResizeMode; }
 // Forward declaration of `PaperSize` to properly resolve imports.
@@ -116,12 +120,20 @@ namespace margelo::nitro::documentscanner { struct TextGuideLabels; }
 namespace margelo::nitro::documentscanner { struct TextGuideLayout; }
 // Forward declaration of `TextGuide` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextGuide; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
 // Forward declaration of `TextRegion` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextRegion; }
 // Forward declaration of `TextScanStatus` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class TextScanStatus; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
 // Forward declaration of `TextSessionObservation` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
+// Forward declaration of `TextSessionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextSessionOptions; }
 // Forward declaration of `TextSessionSnapshot` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextSessionSnapshot; }
 // Forward declaration of `TextTorchMode` to properly resolve imports.
@@ -154,6 +166,7 @@ namespace ReactNativeDocumentScanner { class HybridTextCameraViewSpec_cxx; }
 namespace ReactNativeDocumentScanner { class HybridTextSessionSpec_cxx; }
 
 // Include C++ defined types
+#include "AndroidTextRecognitionOptions.hpp"
 #include "AutofocusState.hpp"
 #include "CameraCaptureResult.hpp"
 #include "CameraCaptureState.hpp"
@@ -188,6 +201,7 @@ namespace ReactNativeDocumentScanner { class HybridTextSessionSpec_cxx; }
 #include "ImageFit.hpp"
 #include "ImageOutputOptions.hpp"
 #include "ImagePagerDirection.hpp"
+#include "IosTextRecognitionOptions.hpp"
 #include "PageThumbnailResizeMode.hpp"
 #include "PaperSize.hpp"
 #include "SampleFolder.hpp"
@@ -208,9 +222,13 @@ namespace ReactNativeDocumentScanner { class HybridTextSessionSpec_cxx; }
 #include "TextGuideLabelStyle.hpp"
 #include "TextGuideLabels.hpp"
 #include "TextGuideLayout.hpp"
+#include "TextRecognitionLevel.hpp"
+#include "TextRecognitionOptions.hpp"
 #include "TextRegion.hpp"
 #include "TextScanStatus.hpp"
+#include "TextScript.hpp"
 #include "TextSessionObservation.hpp"
+#include "TextSessionOptions.hpp"
 #include "TextSessionSnapshot.hpp"
 #include "TextTorchMode.hpp"
 #include "TextWord.hpp"
@@ -233,6 +251,21 @@ namespace ReactNativeDocumentScanner { class HybridTextSessionSpec_cxx; }
  */
 namespace margelo::nitro::documentscanner::bridge::swift {
 
+  // pragma MARK: std::optional<std::string>
+  /**
+   * Specialized version of `std::optional<std::string>`.
+   */
+  using std__optional_std__string_ = std::optional<std::string>;
+  inline std::optional<std::string> create_std__optional_std__string_(const std::string& value) noexcept {
+    return std::optional<std::string>(value);
+  }
+  inline bool has_value_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::string get_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::variant<CameraPermissionValue, ScannerFailure>
   /**
    * Wrapper struct for `std::variant<CameraPermissionValue, ScannerFailure>`.
@@ -737,21 +770,6 @@ namespace margelo::nitro::documentscanner::bridge::swift {
     return optional.has_value();
   }
   inline DocumentImageFormat get_std__optional_DocumentImageFormat_(const std::optional<DocumentImageFormat>& optional) noexcept {
-    return optional.value();
-  }
-  
-  // pragma MARK: std::optional<std::string>
-  /**
-   * Specialized version of `std::optional<std::string>`.
-   */
-  using std__optional_std__string_ = std::optional<std::string>;
-  inline std::optional<std::string> create_std__optional_std__string_(const std::string& value) noexcept {
-    return std::optional<std::string>(value);
-  }
-  inline bool has_value_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline std::string get_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
     return optional.value();
   }
   
@@ -1341,6 +1359,111 @@ namespace margelo::nitro::documentscanner::bridge::swift {
     return std__variant_std__shared_ptr_HybridTextSessionSpec___ScannerFailure_(value);
   }
   
+  // pragma MARK: std::optional<TextScript>
+  /**
+   * Specialized version of `std::optional<TextScript>`.
+   */
+  using std__optional_TextScript_ = std::optional<TextScript>;
+  inline std::optional<TextScript> create_std__optional_TextScript_(const TextScript& value) noexcept {
+    return std::optional<TextScript>(value);
+  }
+  inline bool has_value_std__optional_TextScript_(const std::optional<TextScript>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline TextScript get_std__optional_TextScript_(const std::optional<TextScript>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<AndroidTextRecognitionOptions>
+  /**
+   * Specialized version of `std::optional<AndroidTextRecognitionOptions>`.
+   */
+  using std__optional_AndroidTextRecognitionOptions_ = std::optional<AndroidTextRecognitionOptions>;
+  inline std::optional<AndroidTextRecognitionOptions> create_std__optional_AndroidTextRecognitionOptions_(const AndroidTextRecognitionOptions& value) noexcept {
+    return std::optional<AndroidTextRecognitionOptions>(value);
+  }
+  inline bool has_value_std__optional_AndroidTextRecognitionOptions_(const std::optional<AndroidTextRecognitionOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline AndroidTextRecognitionOptions get_std__optional_AndroidTextRecognitionOptions_(const std::optional<AndroidTextRecognitionOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<std::vector<std::string>>
+  /**
+   * Specialized version of `std::optional<std::vector<std::string>>`.
+   */
+  using std__optional_std__vector_std__string__ = std::optional<std::vector<std::string>>;
+  inline std::optional<std::vector<std::string>> create_std__optional_std__vector_std__string__(const std::vector<std::string>& value) noexcept {
+    return std::optional<std::vector<std::string>>(value);
+  }
+  inline bool has_value_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::vector<std::string> get_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<TextRecognitionLevel>
+  /**
+   * Specialized version of `std::optional<TextRecognitionLevel>`.
+   */
+  using std__optional_TextRecognitionLevel_ = std::optional<TextRecognitionLevel>;
+  inline std::optional<TextRecognitionLevel> create_std__optional_TextRecognitionLevel_(const TextRecognitionLevel& value) noexcept {
+    return std::optional<TextRecognitionLevel>(value);
+  }
+  inline bool has_value_std__optional_TextRecognitionLevel_(const std::optional<TextRecognitionLevel>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline TextRecognitionLevel get_std__optional_TextRecognitionLevel_(const std::optional<TextRecognitionLevel>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<IosTextRecognitionOptions>
+  /**
+   * Specialized version of `std::optional<IosTextRecognitionOptions>`.
+   */
+  using std__optional_IosTextRecognitionOptions_ = std::optional<IosTextRecognitionOptions>;
+  inline std::optional<IosTextRecognitionOptions> create_std__optional_IosTextRecognitionOptions_(const IosTextRecognitionOptions& value) noexcept {
+    return std::optional<IosTextRecognitionOptions>(value);
+  }
+  inline bool has_value_std__optional_IosTextRecognitionOptions_(const std::optional<IosTextRecognitionOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline IosTextRecognitionOptions get_std__optional_IosTextRecognitionOptions_(const std::optional<IosTextRecognitionOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<TextRecognitionOptions>
+  /**
+   * Specialized version of `std::optional<TextRecognitionOptions>`.
+   */
+  using std__optional_TextRecognitionOptions_ = std::optional<TextRecognitionOptions>;
+  inline std::optional<TextRecognitionOptions> create_std__optional_TextRecognitionOptions_(const TextRecognitionOptions& value) noexcept {
+    return std::optional<TextRecognitionOptions>(value);
+  }
+  inline bool has_value_std__optional_TextRecognitionOptions_(const std::optional<TextRecognitionOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline TextRecognitionOptions get_std__optional_TextRecognitionOptions_(const std::optional<TextRecognitionOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<TextSessionOptions>
+  /**
+   * Specialized version of `std::optional<TextSessionOptions>`.
+   */
+  using std__optional_TextSessionOptions_ = std::optional<TextSessionOptions>;
+  inline std::optional<TextSessionOptions> create_std__optional_TextSessionOptions_(const TextSessionOptions& value) noexcept {
+    return std::optional<TextSessionOptions>(value);
+  }
+  inline bool has_value_std__optional_TextSessionOptions_(const std::optional<TextSessionOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline TextSessionOptions get_std__optional_TextSessionOptions_(const std::optional<TextSessionOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::variant<ScannerFailure, SampleFolder>
   /**
    * Wrapper struct for `std::variant<ScannerFailure, SampleFolder>`.
@@ -1531,21 +1654,6 @@ namespace margelo::nitro::documentscanner::bridge::swift {
   }
   inline Result_std__shared_ptr_Promise_std__variant_std__string__ScannerFailure____ create_Result_std__shared_ptr_Promise_std__variant_std__string__ScannerFailure____(const std::exception_ptr& error) noexcept {
     return Result<std::shared_ptr<Promise<std::variant<std::string, ScannerFailure>>>>::withError(error);
-  }
-  
-  // pragma MARK: std::optional<std::vector<std::string>>
-  /**
-   * Specialized version of `std::optional<std::vector<std::string>>`.
-   */
-  using std__optional_std__vector_std__string__ = std::optional<std::vector<std::string>>;
-  inline std::optional<std::vector<std::string>> create_std__optional_std__vector_std__string__(const std::vector<std::string>& value) noexcept {
-    return std::optional<std::vector<std::string>>(value);
-  }
-  inline bool has_value_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline std::vector<std::string> get_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
-    return optional.value();
   }
   
   // pragma MARK: std::optional<ImagePagerDirection>

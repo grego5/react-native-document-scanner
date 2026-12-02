@@ -55,7 +55,7 @@ namespace margelo::nitro::documentscanner {
   public:
     // Methods
     std::variant<std::shared_ptr<HybridScanSessionSpec>, ScannerFailure> createSessionResult() override;
-    std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> createTextSessionResult() override;
+    std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> createTextSessionResult(const std::optional<TextSessionOptions>& options) override;
     std::shared_ptr<Promise<std::variant<bool, ScannerFailure>>> waitForCornerDetectionModelResult() override;
     std::shared_ptr<Promise<std::variant<ScannerFailure, SampleFolder>>> pickSampleFolderResult() override;
     SampleFolder getSampleFolder() override;

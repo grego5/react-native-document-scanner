@@ -8,6 +8,8 @@
 #pragma once
 
 // Forward declarations of C++ defined types
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
 // Forward declaration of `AutofocusState` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class AutofocusState; }
 // Forward declaration of `CameraCaptureResult` to properly resolve imports.
@@ -80,6 +82,8 @@ namespace margelo::nitro::documentscanner { struct ImageOutputOptions; }
 namespace margelo::nitro::documentscanner { enum class ImagePagerDirection; }
 // Forward declaration of `ImportImageOptions` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ImportImageOptions; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
 // Forward declaration of `LowQualityControl` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct LowQualityControl; }
 // Forward declaration of `PageThumbnailResizeMode` to properly resolve imports.
@@ -124,12 +128,20 @@ namespace margelo::nitro::documentscanner { struct TextGuideLabels; }
 namespace margelo::nitro::documentscanner { struct TextGuideLayout; }
 // Forward declaration of `TextGuide` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextGuide; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
 // Forward declaration of `TextRegion` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextRegion; }
 // Forward declaration of `TextScanStatus` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class TextScanStatus; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
 // Forward declaration of `TextSessionObservation` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
+// Forward declaration of `TextSessionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextSessionOptions; }
 // Forward declaration of `TextSessionSnapshot` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextSessionSnapshot; }
 // Forward declaration of `TextTorchMode` to properly resolve imports.
@@ -140,6 +152,7 @@ namespace margelo::nitro::documentscanner { struct TextWord; }
 namespace margelo::nitro::documentscanner { enum class TorchMode; }
 
 // Include C++ defined types
+#include "AndroidTextRecognitionOptions.hpp"
 #include "AutofocusState.hpp"
 #include "CameraCaptureResult.hpp"
 #include "CameraCaptureState.hpp"
@@ -176,6 +189,7 @@ namespace margelo::nitro::documentscanner { enum class TorchMode; }
 #include "ImageOutputOptions.hpp"
 #include "ImagePagerDirection.hpp"
 #include "ImportImageOptions.hpp"
+#include "IosTextRecognitionOptions.hpp"
 #include "LowQualityControl.hpp"
 #include "PageThumbnailResizeMode.hpp"
 #include "PaperSize.hpp"
@@ -198,9 +212,13 @@ namespace margelo::nitro::documentscanner { enum class TorchMode; }
 #include "TextGuideLabelStyle.hpp"
 #include "TextGuideLabels.hpp"
 #include "TextGuideLayout.hpp"
+#include "TextRecognitionLevel.hpp"
+#include "TextRecognitionOptions.hpp"
 #include "TextRegion.hpp"
 #include "TextScanStatus.hpp"
+#include "TextScript.hpp"
 #include "TextSessionObservation.hpp"
+#include "TextSessionOptions.hpp"
 #include "TextSessionSnapshot.hpp"
 #include "TextTorchMode.hpp"
 #include "TextWord.hpp"

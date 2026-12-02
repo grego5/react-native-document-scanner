@@ -23,3 +23,5 @@
 # the classes through firebase-components' own rule but drops their no-arg constructors, which leaves ML Kit without
 # a text recognizer.
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+# Opt-in non-Latin ML Kit script options are constructed reflectively when bundled via documentScanner.textScripts.
+-keep class com.google.mlkit.vision.text.**.*TextRecognizerOptions$Builder { public <init>(); public * build(); }

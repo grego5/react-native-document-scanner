@@ -26,9 +26,11 @@ export type ScannerErrorCode =
   | 'model/load-failed'
   | 'model/superseded'
   | 'input/invalid'
+  | 'input/unsupported'
   | 'camera/analysis-slow'
 
 /** Native failure payload. Platform diagnostics remain in native logs. */
 export interface ScannerFailure {
   code: ScannerErrorCode
+  message?: string
 }

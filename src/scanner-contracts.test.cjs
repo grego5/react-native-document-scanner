@@ -1896,3 +1896,70 @@ test('text selection places its image anywhere in the view', () => {
   assert.deepEqual(selection.fitImage({ width: 400, height: 800 }, 1000, 200),
     { left: 0, top: 360, width: 400, height: 80 })
 })
+
+test('createTextSession forwards options unchanged, validates enums and propagates failure messages', () => {
+  const received = []
+  let nextResult = fakeTextSession(() => ({ code: 'camera/unavailable' }))
+  const textSessionModule = load('src/TextSession.ts', { './ScannerError': errors })
+  const { DocumentScanner } = load('src/index.ts', {
+    'react-native': { Platform: { OS: 'android' } },
+    './Processor': {
+      nativeProcessor: {
+        createTextSessionResult: (options) => {
+          received.push(options)
+          return nextResult
+        },
+      },
+    },
+    './ScannerError': errors,
+    './ScanSession': sessionAdapter,
+    './DocumentScanner': {}, './DocumentCropEditor': {}, './ImageViewer': {}, './ImagePager': {}, './PageThumbnail': {}, './CameraPermission': {}, './TextCamera': {}, './TextSelection': {},
+    './TextSession': textSessionModule,
+  })
+
+  DocumentScanner.createTextSession()
+  const opts = {
+    recognition: {
+      android: { script: 'chinese' },
+      ios: { languages: ['zh-Hans', 'en-US'], recognitionLevel: 'fast', languageCorrection: true },
+    },
+  }
+  DocumentScanner.createTextSession(opts)
+  assert.equal(received.length, 2)
+  assert.equal(received[0], undefined)
+  assert.strictEqual(received[1], opts)
+
+  // Unknown or non-string enum values fail with input/invalid without calling native.
+  assert.throws(
+    () => DocumentScanner.createTextSession({ recognition: { android: { script: 'arabic' } } }),
+    (error) => error instanceof errors.ScannerError && error.code === 'input/invalid',
+  )
+  assert.throws(
+    () => DocumentScanner.createTextSession({ recognition: { android: { script: ['latin'] } } }),
+    (error) => error instanceof errors.ScannerError && error.code === 'input/invalid',
+  )
+  assert.throws(
+    () => DocumentScanner.createTextSession({ recognition: { ios: { recognitionLevel: 'turbo' } } }),
+    (error) => error instanceof errors.ScannerError && error.code === 'input/invalid',
+  )
+  assert.throws(
+    () => DocumentScanner.createTextSession({ recognition: { ios: { recognitionLevel: ['fast'] } } }),
+    (error) => error instanceof errors.ScannerError && error.code === 'input/invalid',
+  )
+  assert.equal(received.length, 2)
+
+  // Native input/unsupported failure preserves its diagnostic message.
+  nextResult = { code: 'input/unsupported', message: "Android text recognition script 'chinese' is not bundled." }
+  assert.throws(
+    () => DocumentScanner.createTextSession({ recognition: { android: { script: 'chinese' } } }),
+    (error) => error instanceof errors.ScannerError
+      && error.code === 'input/unsupported'
+      && error.message.includes('chinese'),
+  )
+
+  // Public export surface includes the new recognition option types.
+  const indexSource = require('node:fs').readFileSync(path.join(__dirname, 'index.ts'), 'utf8')
+  for (const symbol of ['TextSessionOptions', 'TextRecognitionOptions', 'TextScript']) {
+    assert.match(indexSource, new RegExp(`export type \\{[^}]*\\b${symbol}\\b[^}]*\\}`), `src/index.ts must export ${symbol}`)
+  }
+})

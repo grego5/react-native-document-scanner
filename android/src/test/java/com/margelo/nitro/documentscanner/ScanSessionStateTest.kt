@@ -98,7 +98,7 @@ class ScanSessionStateTest {
   private val selections = mutableListOf<CornerModelStore.Selection?>()
   private val loaded = CornerModelStore.Selection(byteArrayOf(7))
   private val state = ScanSessionState(resources, actions, dispatcher = main, observeModel = models::observe) { error, fallback ->
-    ScannerFailure((error as? ScannerException)?.code ?: fallback)
+    ScannerFailure((error as? ScannerException)?.code ?: fallback, null)
   }
   private val full = ScanPage.fullFrame()
   private val crop = DocumentCorners(DocumentPoint(.1, .1), DocumentPoint(.9, .1),

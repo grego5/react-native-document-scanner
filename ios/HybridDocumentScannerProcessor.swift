@@ -20,8 +20,11 @@ class HybridDocumentScannerProcessor: HybridDocumentScannerProcessorSpec {
     } catch { return .second(ScannerCodeError.failure(error, fallback: .processorUnavailable)) }
   }
 
-  func createTextSessionResult() throws -> Variant__any_HybridTextSessionSpec__ScannerFailure {
-    .first(HybridTextSession())
+  func createTextSessionResult(options: TextSessionOptions?) throws -> Variant__any_HybridTextSessionSpec__ScannerFailure {
+    switch resolveTextRecognitionConfig(options) {
+    case .ready(let config): return .first(HybridTextSession(recognition: config))
+    case .failed(let failure): return .second(failure)
+    }
   }
 
   func waitForCornerDetectionModelResult() throws -> Promise<Variant_Bool_ScannerFailure> {

@@ -39,13 +39,13 @@ namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
+#include <string>
+#include <optional>
 #include "JTextSessionSnapshot.hpp"
 #include "TextScanStatus.hpp"
 #include "JTextScanStatus.hpp"
 #include "TextCapture.hpp"
-#include <optional>
 #include "JTextCapture.hpp"
-#include <string>
 #include "TextRegion.hpp"
 #include "JTextRegion.hpp"
 #include "TextWord.hpp"

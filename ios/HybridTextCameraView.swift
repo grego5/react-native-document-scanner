@@ -111,22 +111,29 @@ final class HybridTextCameraView: HybridTextCameraViewSpec, TextSessionCamera, @
     let next = requestedSession
     if next === checkedSession { return }
     checkedSession = next
+    let settleTarget: TextFrameTarget?
     if let previous = attachedSession {
       previous.detach(self)
-      // Its waiting captures, all of them its own until the next session asks, settle now from what the camera kept
-      // while it showed them.
-      let work = work
-      let current = target()
-      videoQueue.async { work.settle(target: current) }
+      settleTarget = target()
+    } else {
+      settleTarget = nil
     }
     attachedSession = nil
-    guard let session = next as? HybridTextSession else { return }
-    guard session.attach(self) else {
-      onError?(ScannerFailure(code: .inputInvalid))
-      return
+    if let session = next as? HybridTextSession {
+      if session.attach(self) {
+        attachedSession = session
+        session.show(self, status: status)
+      } else {
+        onError?(ScannerFailure(code: .inputInvalid))
+      }
     }
-    attachedSession = session
-    session.show(self, status: status)
+    let nextRecognition = attachedSession?.recognition ?? .default
+    let work = work
+    // Outgoing captures settle with the previous session's config before the OCR cache is cleared and the new config installed.
+    videoQueue.async {
+      if let settleTarget { work.settle(target: settleTarget) }
+      work.setRecognition(nextRecognition)
+    }
   }
 
   func onDropView() {

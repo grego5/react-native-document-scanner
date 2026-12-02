@@ -27,6 +27,8 @@ namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
 #include <variant>
 #include <NitroModules/Promise.hpp>
 #include "ScannerErrorCode.hpp"
+#include <string>
+#include <optional>
 #include <functional>
 
 #include "ReactNativeDocumentScanner-Swift-Cxx-Umbrella.hpp"

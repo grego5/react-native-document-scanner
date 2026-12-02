@@ -5,8 +5,8 @@ export class ScannerError extends Error {
   readonly code: ScannerErrorCode
   readonly cause: unknown
 
-  constructor(code: ScannerErrorCode, options?: { cause?: unknown }) {
-    super(code)
+  constructor(code: ScannerErrorCode, options?: { cause?: unknown; message?: string }) {
+    super(options?.message ?? code)
     this.name = 'ScannerError'
     this.code = code
     this.cause = options?.cause
@@ -27,9 +27,10 @@ export class ScannerCancellation extends Error {
 export function unwrapScannerResult<T>(result: T | ScannerFailure): T {
   if (result !== null && typeof result === 'object' && 'code' in result) {
     // Only ScannerFailure has a code in the generated result unions.
-    const code = (result as ScannerFailure).code
+    const failure = result as ScannerFailure
+    const code = failure.code
     if (code === 'processor/superseded' || code === 'model/superseded') throw new ScannerCancellation(code)
-    throw new ScannerError(code)
+    throw new ScannerError(code, failure.message ? { message: failure.message } : undefined)
   }
   return result as T
 }

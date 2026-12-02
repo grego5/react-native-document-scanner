@@ -192,12 +192,93 @@ func subdivideQuad(_ quad: [CGPoint], start: Double, end: Double) -> [CGPoint] {
   ]
 }
 
-/// The lines Vision reads in `image`, in pixels of it with a top-left origin. Throws when the recognizer fails.
-func readTextLines(_ image: CGImage, includeCharacters: Bool = false) throws -> [ReadTextLine] {
+/// Resolved Vision text recognition options, fixed for a text session's lifetime.
+struct TextRecognitionConfig: Hashable, Sendable {
+  /// BCP-47 tags in priority order, or nil to leave Vision's `recognitionLanguages` unset.
+  let languages: [String]?
+  let recognitionLevel: VNRequestTextRecognitionLevel
+  let languageCorrection: Bool
+
+  static let `default` = TextRecognitionConfig(
+    languages: nil,
+    recognitionLevel: .accurate,
+    languageCorrection: false
+  )
+}
+
+enum TextRecognitionResolution {
+  case ready(TextRecognitionConfig)
+  case failed(ScannerFailure)
+}
+
+/// Builds a Vision text request configured from `config`. When `config.languages` is nil,
+/// `recognitionLanguages` is left unset so Vision uses its own default.
+func makeTextRecognitionRequest(config: TextRecognitionConfig = .default) -> VNRecognizeTextRequest {
   let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
-  // Codes, serials and names are read as printed, not corrected into dictionary words.
-  request.usesLanguageCorrection = false
+  request.recognitionLevel = config.recognitionLevel
+  // Codes, serials and names are read as printed by default, not corrected into dictionary words.
+  request.usesLanguageCorrection = config.languageCorrection
+  if let languages = config.languages {
+    request.recognitionLanguages = languages
+  }
+  return request
+}
+
+/// Resolves and validates iOS text recognition options; `options.recognition.android` is ignored.
+/// An empty `languages` array counts as unset. Unknown BCP-47 tags fail with `input/unsupported`.
+func resolveTextRecognitionConfig(
+  _ options: TextSessionOptions?,
+  supportedLanguages: (VNRecognizeTextRequest) throws -> [String] = { try $0.supportedRecognitionLanguages() }
+) -> TextRecognitionResolution {
+  let ios = options?.recognition?.ios
+  let level: VNRequestTextRecognitionLevel = ios?.recognitionLevel == .fast ? .fast : .accurate
+  let correction = ios?.languageCorrection ?? false
+  let languages: [String]? = ios?.languages.flatMap { $0.isEmpty ? nil : $0 }
+  var resolvedLanguages: [String]? = nil
+  if let languages {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = level
+    let supported: [String]
+    do {
+      supported = try supportedLanguages(request)
+    } catch {
+      return .failed(ScannerFailure(
+        code: .inputUnsupported,
+        message: "Could not verify iOS text recognition languages: \(languages.joined(separator: ", "))"
+      ))
+    }
+    var canonicalByLower: [String: String] = [:]
+    for tag in supported {
+      let key = tag.lowercased()
+      if canonicalByLower[key] == nil { canonicalByLower[key] = tag }
+    }
+    var matched: [String] = []
+    var unsupported: [String] = []
+    for tag in languages {
+      if let canonical = canonicalByLower[tag.lowercased()] {
+        matched.append(canonical)
+      } else {
+        unsupported.append(tag)
+      }
+    }
+    if !unsupported.isEmpty {
+      return .failed(ScannerFailure(
+        code: .inputUnsupported,
+        message: "Unsupported iOS text recognition language(s): \(unsupported.joined(separator: ", "))"
+      ))
+    }
+    resolvedLanguages = matched
+  }
+  return .ready(TextRecognitionConfig(languages: resolvedLanguages, recognitionLevel: level, languageCorrection: correction))
+}
+
+/// The lines Vision reads in `image`, in pixels of it with a top-left origin. Throws when the recognizer fails.
+func readTextLines(
+  _ image: CGImage,
+  includeCharacters: Bool = false,
+  recognition: TextRecognitionConfig = .default
+) throws -> [ReadTextLine] {
+  let request = makeTextRecognitionRequest(config: recognition)
   try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
   let width = CGFloat(image.width)
   let height = CGFloat(image.height)

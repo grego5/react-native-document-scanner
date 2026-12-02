@@ -27,7 +27,7 @@ internal fun scannerFailure(error: Throwable, fallback: ScannerErrorCode): Scann
     else -> fallback
   }
   ScannerLog.w("RNDocumentScanner", code.name, error)
-  return ScannerFailure(code)
+  return ScannerFailure(code, null)
 }
 
 /** The native engine keeps its normal promise lifecycle; this boundary carries a typed success or failure to JS. */

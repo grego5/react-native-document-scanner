@@ -1,6 +1,50 @@
 package com.margelo.nitro.documentscanner
 
+import com.google.mlkit.vision.text.TextRecognizer
 import com.margelo.nitro.core.Promise
+
+/**
+ * Owns a session's ML Kit [TextRecognizer], deferring [TextRecognizer.close] until any in-flight
+ * [use] finishes so session close never races with an active recognition call. Any thread.
+ */
+internal class TextRecognizerLease(private var recognizer: TextRecognizer? = null) {
+  private val lock = Any()
+  private var closed = false
+  private var activeReads = 0
+
+  fun <T> use(block: (TextRecognizer) -> T): T? {
+    val client = acquire() ?: return null
+    return try {
+      block(client)
+    } finally {
+      release()
+    }
+  }
+
+  private fun acquire(): TextRecognizer? = synchronized(lock) {
+    if (closed) return null
+    val active = recognizer ?: return null
+    activeReads++
+    active
+  }
+
+  private fun release() {
+    val toClose = synchronized(lock) {
+      activeReads--
+      if (closed && activeReads == 0) recognizer.also { recognizer = null } else null
+    }
+    toClose?.let { runCatching { it.close() } }
+  }
+
+  fun close() {
+    val toClose = synchronized(lock) {
+      if (closed) return
+      closed = true
+      if (activeReads == 0) recognizer.also { recognizer = null } else null
+    }
+    toClose?.let { runCatching { it.close() } }
+  }
+}
 
 /**
  * One text scan, apart from any camera view: the capture being picked from and the attached camera's status. It
@@ -8,7 +52,9 @@ import com.margelo.nitro.core.Promise
  * Every change publishes a whole snapshot with a new version, delivered outside the lock, so an observer that sees an
  * older version after a newer one drops it. Any thread.
  */
-class HybridTextSession : HybridTextSessionSpec() {
+class HybridTextSession(
+  recognizer: TextRecognizer? = null,
+) : HybridTextSessionSpec() {
   /** What the attached camera does for the session. */
   internal interface Camera {
     /** Takes a capture for [session] within [timeout] milliseconds, calling [done] once with it, or with the failure's
@@ -21,6 +67,7 @@ class HybridTextSession : HybridTextSessionSpec() {
     )
   }
 
+  private val recognizerLease = TextRecognizerLease(recognizer)
   private val lock = Any()
   private var version = 0L
   private var closed = false
@@ -114,6 +161,9 @@ class HybridTextSession : HybridTextSessionSpec() {
     return Variant_TextSessionObservation_ScannerFailure.create(TextSessionObservation(snapshot, unsubscribe))
   }
 
+  /** Borrows this session's recognizer while [block] runs; defers closing until any in-flight read completes. */
+  internal fun <T> useRecognizer(block: (TextRecognizer) -> T): T? = recognizerLease.use(block)
+
   override fun closeResult(): Promise<Variant_Boolean_ScannerFailure> {
     val (failed, delivery) = synchronized(lock) {
       if (closed) return Promise.resolved(Variant_Boolean_ScannerFailure.create(true))
@@ -129,6 +179,7 @@ class HybridTextSession : HybridTextSessionSpec() {
       observers.clear()
       failed to delivery
     }
+    recognizerLease.close()
     failed.forEach { it.resolve(failure(ScannerErrorCode.PROCESSOR_DISPOSED)) }
     delivery.second.forEach { it(delivery.first) }
     return Promise.resolved(Variant_Boolean_ScannerFailure.create(true))
@@ -147,7 +198,7 @@ class HybridTextSession : HybridTextSessionSpec() {
 
   private fun snapshotLocked() = TextSessionSnapshot(version.toDouble(), closed, status, capture)
 
-  private fun failure(code: ScannerErrorCode) = Variant_ScannerFailure_TextSessionSnapshot.create(ScannerFailure(code))
+  private fun failure(code: ScannerErrorCode) = Variant_ScannerFailure_TextSessionSnapshot.create(ScannerFailure(code, null))
 }
 
 internal data class TextFocusSeedKey(val cameraId: String, val zoom: Float)

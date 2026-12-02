@@ -16,9 +16,9 @@
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
-#include "JSampleFolder.hpp"
 #include <string>
 #include <optional>
+#include "JSampleFolder.hpp"
 
 namespace margelo::nitro::documentscanner {
 

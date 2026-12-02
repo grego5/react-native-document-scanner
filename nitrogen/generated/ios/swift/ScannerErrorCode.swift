@@ -69,6 +69,8 @@ public extension ScannerErrorCode {
         self = .modelSuperseded
       case "input/invalid":
         self = .inputInvalid
+      case "input/unsupported":
+        self = .inputUnsupported
       case "camera/analysis-slow":
         self = .cameraAnalysisSlow
       default:
@@ -133,6 +135,8 @@ public extension ScannerErrorCode {
         return "model/superseded"
       case .inputInvalid:
         return "input/invalid"
+      case .inputUnsupported:
+        return "input/unsupported"
       case .cameraAnalysisSlow:
         return "camera/analysis-slow"
     }

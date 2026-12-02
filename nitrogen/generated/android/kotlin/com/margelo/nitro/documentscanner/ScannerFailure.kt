@@ -20,7 +20,10 @@ import java.util.Objects
 data class ScannerFailure(
   @DoNotStrip
   @Keep
-  val code: ScannerErrorCode
+  val code: ScannerErrorCode,
+  @DoNotStrip
+  @Keep
+  val message: String?
 ) {
   /* primary constructor */
 
@@ -28,11 +31,13 @@ data class ScannerFailure(
     if (this === other) return true
     if (other !is ScannerFailure) return false
     return Objects.deepEquals(this.code, other.code)
+      && Objects.deepEquals(this.message, other.message)
   }
 
   override fun hashCode(): Int {
     return arrayOf<Any?>(
-      code
+      code,
+      message
     ).contentDeepHashCode()
   }
 
@@ -44,8 +49,8 @@ data class ScannerFailure(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(code: ScannerErrorCode): ScannerFailure {
-      return ScannerFailure(code)
+    private fun fromCpp(code: ScannerErrorCode, message: String?): ScannerFailure {
+      return ScannerFailure(code, message)
     }
   }
 }

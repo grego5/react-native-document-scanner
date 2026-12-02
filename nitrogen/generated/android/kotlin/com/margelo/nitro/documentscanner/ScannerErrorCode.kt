@@ -42,7 +42,8 @@ enum class ScannerErrorCode(@DoNotStrip @Keep val value: Int) {
   MODEL_LOAD_FAILED(23),
   MODEL_SUPERSEDED(24),
   INPUT_INVALID(25),
-  CAMERA_ANALYSIS_SLOW(26);
+  INPUT_UNSUPPORTED(26),
+  CAMERA_ANALYSIS_SLOW(27);
 
   companion object
 }

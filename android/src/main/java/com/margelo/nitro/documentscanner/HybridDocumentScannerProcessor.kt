@@ -28,8 +28,11 @@ class HybridDocumentScannerProcessor(
     Variant_HybridScanSessionSpec_ScannerFailure.create(scannerFailure(error, ScannerErrorCode.PROCESSOR_UNAVAILABLE))
   }
 
-  override fun createTextSessionResult(): Variant_HybridTextSessionSpec_ScannerFailure =
-    Variant_HybridTextSessionSpec_ScannerFailure.create(HybridTextSession())
+  override fun createTextSessionResult(options: TextSessionOptions?): Variant_HybridTextSessionSpec_ScannerFailure =
+    when (val created = TextRecognizerFactory.create(options)) {
+      is TextRecognizerCreation.Ready -> Variant_HybridTextSessionSpec_ScannerFailure.create(HybridTextSession(created.recognizer))
+      is TextRecognizerCreation.Failed -> Variant_HybridTextSessionSpec_ScannerFailure.create(created.failure)
+    }
 
   override fun waitForCornerDetectionModelResult(): Promise<Variant_Boolean_ScannerFailure> {
     val promise = Promise<Variant_Boolean_ScannerFailure>()

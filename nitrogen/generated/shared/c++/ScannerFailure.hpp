@@ -32,6 +32,8 @@
 namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
 
 #include "ScannerErrorCode.hpp"
+#include <string>
+#include <optional>
 
 namespace margelo::nitro::documentscanner {
 
@@ -41,10 +43,11 @@ namespace margelo::nitro::documentscanner {
   struct ScannerFailure final {
   public:
     ScannerErrorCode code     SWIFT_PRIVATE;
+    std::optional<std::string> message     SWIFT_PRIVATE;
 
   public:
     ScannerFailure() = default;
-    explicit ScannerFailure(ScannerErrorCode code): code(code) {}
+    explicit ScannerFailure(ScannerErrorCode code, std::optional<std::string> message): code(code), message(message) {}
 
   public:
     #if !defined(DOCUMENT_SCANNER_SWIFT_IMPORT)
@@ -62,12 +65,14 @@ namespace margelo::nitro {
     static inline margelo::nitro::documentscanner::ScannerFailure fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
       jsi::Object obj = arg.asObject(runtime);
       return margelo::nitro::documentscanner::ScannerFailure(
-        JSIConverter<margelo::nitro::documentscanner::ScannerErrorCode>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "code")))
+        JSIConverter<margelo::nitro::documentscanner::ScannerErrorCode>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "code"))),
+        JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "message")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::documentscanner::ScannerFailure& arg) {
       jsi::Object obj(runtime);
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "code"), JSIConverter<margelo::nitro::documentscanner::ScannerErrorCode>::toJSI(runtime, arg.code));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "message"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.message));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -79,6 +84,7 @@ namespace margelo::nitro {
         return false;
       }
       if (!JSIConverter<margelo::nitro::documentscanner::ScannerErrorCode>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "code")))) return false;
+      if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "message")))) return false;
       return true;
     }
   };

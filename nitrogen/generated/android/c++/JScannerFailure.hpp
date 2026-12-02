@@ -12,6 +12,8 @@
 
 #include "JScannerErrorCode.hpp"
 #include "ScannerErrorCode.hpp"
+#include <optional>
+#include <string>
 
 namespace margelo::nitro::documentscanner {
 
@@ -34,8 +36,11 @@ namespace margelo::nitro::documentscanner {
       static const auto clazz = javaClassStatic();
       static const auto fieldCode = clazz->getField<JScannerErrorCode>("code");
       jni::local_ref<JScannerErrorCode> code = this->getFieldValue(fieldCode);
+      static const auto fieldMessage = clazz->getField<jni::JString>("message");
+      jni::local_ref<jni::JString> message = this->getFieldValue(fieldMessage);
       return ScannerFailure(
-        code->toCpp()
+        code->toCpp(),
+        message != nullptr ? std::make_optional(message->toStdString()) : std::nullopt
       );
     }
 
@@ -45,12 +50,13 @@ namespace margelo::nitro::documentscanner {
      */
     [[maybe_unused]]
     static jni::local_ref<JScannerFailure::javaobject> fromCpp(const ScannerFailure& value) {
-      using JSignature = JScannerFailure(jni::alias_ref<JScannerErrorCode>);
+      using JSignature = JScannerFailure(jni::alias_ref<JScannerErrorCode>, jni::alias_ref<jni::JString>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
-        JScannerErrorCode::fromCpp(value.code)
+        JScannerErrorCode::fromCpp(value.code),
+        value.message.has_value() ? jni::make_jstring(value.message.value()) : nullptr
       );
     }
   };

@@ -58,8 +58,8 @@ namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
 #include <variant>
 #include <NitroModules/Promise.hpp>
 #include "ScannerErrorCode.hpp"
-#include <vector>
 #include <optional>
+#include <vector>
 #include "SessionPdfOptions.hpp"
 #include "ImageFit.hpp"
 #include "ImportImageOptions.hpp"

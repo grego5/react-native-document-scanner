@@ -52,14 +52,15 @@ final class TextCaptureWork: @unchecked Sendable {
   private var revision: Int?
   private var nextFrame = 0
   private var captures: [PendingTextCapture] = []
-  /// What each kept frame read, while captures wait: its words and whether characters were extracted, or nil when failed.
+  /// Recognition options for the session currently attached to this camera.
+  private var recognition: TextRecognitionConfig = .default
+  /// What each kept frame read under `recognition`, while captures wait: its words and whether characters were extracted,
+  /// or nil when failed.
   private var reads: [Int: (words: [TextWord], hasCharacters: Bool)?] = [:]
-  /// Reads `crop`; replaced in tests.
-  var recognize: ((LumaCrop) throws -> [TextWord])?
-  /// Reads `crop` with optional per-character boxes; replaced in tests.
-  var recognizeCapture: (LumaCrop, Bool) throws -> [TextWord] = { crop, includeCharacters in
+  /// Reads `crop` with optional per-character boxes and recognition config; replaced in tests.
+  var recognizeCapture: (LumaCrop, Bool, TextRecognitionConfig) throws -> [TextWord] = { crop, includeCharacters, recognition in
     guard let image = greyImage(crop) else { throw TextReadError() }
-    return textWords(try readTextLines(image, includeCharacters: includeCharacters),
+    return textWords(try readTextLines(image, includeCharacters: includeCharacters, recognition: recognition),
                      width: Double(crop.width), height: Double(crop.height),
                      includeCharacters: includeCharacters)
   }
@@ -104,6 +105,13 @@ final class TextCaptureWork: @unchecked Sendable {
   func serve(target: TextFrameTarget, now: Double) {
     keep(for: target)
     serve(now: now)
+  }
+
+  /// Switches the active session's recognition config, clearing cached OCR reads while keeping the frame ring.
+  func setRecognition(_ config: TextRecognitionConfig) {
+    guard config != recognition else { return }
+    recognition = config
+    reads = [:]
   }
 
   /// The camera stopped, or the session the captures came from left it: they take the sharpest frame kept for
@@ -162,13 +170,13 @@ final class TextCaptureWork: @unchecked Sendable {
     deliver(frame, words, to: expired)
   }
 
-  /// `frame`'s words, read once while captures wait; nil when the recognizer failed on it.
+  /// `frame`'s words under the current `recognition`, read once while captures wait; nil when the recognizer failed on it.
   private func wordsOf(_ frame: KeptTextFrame, includeCharacters: Bool) -> [TextWord]? {
     if let cached = reads[frame.id] {
       guard let read = cached else { return nil }
       if !includeCharacters || read.hasCharacters { return read.words }
     }
-    let words = try? (recognize?(frame.crop) ?? recognizeCapture(frame.crop, includeCharacters))
+    let words = try? recognizeCapture(frame.crop, includeCharacters, recognition)
     reads[frame.id] = .some(words.map { ($0, includeCharacters) })
     return words
   }

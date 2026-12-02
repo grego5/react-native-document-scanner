@@ -147,9 +147,9 @@ open class HybridDocumentScannerProcessorSpec_cxx {
   }
   
   @inline(__always)
-  public final func createTextSessionResult() -> bridge.Result_std__variant_std__shared_ptr_HybridTextSessionSpec___ScannerFailure__ {
+  public final func createTextSessionResult(options: bridge.std__optional_TextSessionOptions_) -> bridge.Result_std__variant_std__shared_ptr_HybridTextSessionSpec___ScannerFailure__ {
     do {
-      let __result = try self.__implementation.createTextSessionResult()
+      let __result = try self.__implementation.createTextSessionResult(options: options.value)
       let __resultCpp = { () -> bridge.std__variant_std__shared_ptr_HybridTextSessionSpec___ScannerFailure_ in
         switch __result {
           case .first(let __value):

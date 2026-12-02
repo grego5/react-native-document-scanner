@@ -28,6 +28,8 @@ namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
+#include <string>
+#include <optional>
 #include <functional>
 #include "JFunc_void.hpp"
 #include <NitroModules/JNICallable.hpp>

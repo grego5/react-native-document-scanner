@@ -14,6 +14,7 @@ protocol TextSessionCamera: AnyObject {
 /// Every change publishes a whole snapshot with a new version, delivered outside the lock, so an observer that sees an
 /// older version after a newer one drops it. Any thread.
 final class HybridTextSession: HybridTextSessionSpec, @unchecked Sendable {
+  let recognition: TextRecognitionConfig
   private let lock = NSLock()
   private var version = 0
   private var closed = false
@@ -24,6 +25,11 @@ final class HybridTextSession: HybridTextSessionSpec, @unchecked Sendable {
   private var observers: [Int: (TextSessionSnapshot) -> Void] = [:]
   /// Captures not yet settled; close fails them, so a later result finds them gone.
   private var waiting: [ObjectIdentifier: Promise<Variant_ScannerFailure_TextSessionSnapshot>] = [:]
+
+  init(recognition: TextRecognitionConfig = .default) {
+    self.recognition = recognition
+    super.init()
+  }
 
   /// Shows the session in `camera`; false while another camera shows it.
   func attach(_ camera: any TextSessionCamera) -> Bool {

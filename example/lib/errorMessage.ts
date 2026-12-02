@@ -29,6 +29,7 @@ const SCANNER_MESSAGES: Record<ScannerErrorCode, string> = {
   'model/load-failed': 'The requested model could not be loaded. The previous model is still active.',
   'model/superseded': 'A newer model was requested.',
   'input/invalid': 'The scanner settings or selected image are invalid.',
+  'input/unsupported': 'The requested scanner option is not supported on this device.',
 }
 
 export function errorMessage(error: unknown, fallback: string) {

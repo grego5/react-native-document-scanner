@@ -20,6 +20,18 @@ namespace margelo::nitro::documentscanner { struct ScannerFailure; }
 namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
 // Forward declaration of `HybridTextSessionSpec` to properly resolve imports.
 namespace margelo::nitro::documentscanner { class HybridTextSessionSpec; }
+// Forward declaration of `TextSessionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextSessionOptions; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
 // Forward declaration of `SampleFolder` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct SampleFolder; }
 
@@ -28,11 +40,18 @@ namespace margelo::nitro::documentscanner { struct SampleFolder; }
 #include "ScannerFailure.hpp"
 #include <variant>
 #include "ScannerErrorCode.hpp"
-#include "HybridTextSessionSpec.hpp"
-#include <NitroModules/Promise.hpp>
-#include "SampleFolder.hpp"
 #include <string>
 #include <optional>
+#include "HybridTextSessionSpec.hpp"
+#include "TextSessionOptions.hpp"
+#include "TextRecognitionOptions.hpp"
+#include "AndroidTextRecognitionOptions.hpp"
+#include "TextScript.hpp"
+#include "IosTextRecognitionOptions.hpp"
+#include <vector>
+#include "TextRecognitionLevel.hpp"
+#include <NitroModules/Promise.hpp>
+#include "SampleFolder.hpp"
 
 #include "ReactNativeDocumentScanner-Swift-Cxx-Umbrella.hpp"
 
@@ -92,8 +111,8 @@ namespace margelo::nitro::documentscanner {
       auto __value = std::move(__result.value());
       return __value;
     }
-    inline std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> createTextSessionResult() override {
-      auto __result = _swiftPart.createTextSessionResult();
+    inline std::variant<std::shared_ptr<HybridTextSessionSpec>, ScannerFailure> createTextSessionResult(const std::optional<TextSessionOptions>& options) override {
+      auto __result = _swiftPart.createTextSessionResult(options);
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

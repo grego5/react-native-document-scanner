@@ -57,6 +57,7 @@ namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
+#include <optional>
 #include <vector>
 #include "JVariant_Array_String__ScannerFailure.hpp"
 #include "JVariant_Boolean_ScannerFailure.hpp"
@@ -65,7 +66,6 @@ namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
 #include "ScanPageMetadata.hpp"
 #include <unordered_map>
 #include "JScanPageMetadata.hpp"
-#include <optional>
 #include "DocumentAnalysis.hpp"
 #include "JDocumentAnalysis.hpp"
 #include "DocumentCandidate.hpp"

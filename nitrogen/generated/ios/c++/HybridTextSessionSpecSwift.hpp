@@ -40,10 +40,10 @@ namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
 #include <variant>
 #include <NitroModules/Promise.hpp>
 #include "ScannerErrorCode.hpp"
+#include <string>
+#include <optional>
 #include "TextScanStatus.hpp"
 #include "TextCapture.hpp"
-#include <optional>
-#include <string>
 #include "TextRegion.hpp"
 #include "TextWord.hpp"
 #include <vector>

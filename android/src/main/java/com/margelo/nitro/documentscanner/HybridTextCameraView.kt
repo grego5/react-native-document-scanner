@@ -47,9 +47,6 @@ import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.uimanager.ThemedReactContext
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.margelo.nitro.documentscanner.processing.pagePoint
 import com.margelo.nitro.documentscanner.processing.pickPrintSpot
 import com.margelo.nitro.documentscanner.processing.EdgeWidth
@@ -281,9 +278,8 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
   // Analysis thread, except the volatile hand-offs from main.
   private val executor = Executors.newSingleThreadExecutor()
   private val edgeScratch = EdgeWidthScratch()
-  /** Created on first use on the analysis thread; a recognizer that fails to start reports once and reads nothing. */
-  private var recognizer: TextRecognizer? = null
-  private var recognizerFailed = false
+  /** Analysis thread: the session whose recognizer reads frames for this view. */
+  private var analysisSession: HybridTextSession? = null
   /** Analysis thread: the sharpest recent crops of the region, which a capture takes from. */
   private val frames = FrameRing<LumaCrop>()
   /** Analysis thread: when the current focus's background read is due. */
@@ -411,21 +407,35 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     handoffTextSeed("session changed")
     verifiedGeneration = focus.snapshot.generation
     textCycle?.reset()
-    attachedSession?.let { previous ->
-      previous.detach(sessionCamera)
-      // Its waiting captures, all of them its own until the next session asks, settle now from what the camera kept
-      // while it showed them, rather than from frames of the next session's scan.
-      runCatching { executor.execute { settleCaptures() } }
-    }
+    val hadPrevious = attachedSession != null
+    attachedSession?.detach(sessionCamera)
     attachedSession = null
-    val session = next as? HybridTextSession ?: return
-    if (!session.attach(sessionCamera)) {
-      log("text session shown by another camera")
-      onError?.invoke(ScannerFailure(ScannerErrorCode.INPUT_INVALID))
-      return
+    val session = next as? HybridTextSession
+    if (session != null) {
+      if (session.attach(sessionCamera)) {
+        attachedSession = session
+        session.show(sessionCamera, status)
+      } else {
+        log("text session shown by another camera")
+        onError?.invoke(ScannerFailure(ScannerErrorCode.INPUT_INVALID, null))
+      }
     }
-    attachedSession = session
-    session.show(sessionCamera, status)
+    val nextSession = attachedSession
+    // Outgoing captures settle with the previous session's recognizer before switching and dropping its cached read.
+    runCatching {
+      executor.execute {
+        try {
+          if (hadPrevious) settleCaptures()
+        } catch (error: Throwable) {
+          ScannerLog.e(LOG_TAG, "Text capture settlement failed on session change", error)
+          failCaptures(ScannerErrorCode.CAPTURE_FAILED)
+        } finally {
+          analysisSession = nextSession
+          shot = null
+          focusedRead.reset()
+        }
+      }
+    }
   }
 
   override fun onDropView() {
@@ -437,7 +447,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     removePermissionListener()
     gyroscope.stop()
     // stopCamera queued the settlement of waiting captures and the frames' release ahead of this.
-    executor.execute { recognizer?.close() }
+    runCatching { executor.execute { analysisSession = null } }
     executor.shutdown()
   }
 
@@ -462,7 +472,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     if (CameraPermissions.status() != CameraPermissionStatus.GRANTED) return
     val owner = themedContext.currentActivity as? LifecycleOwner
     if (owner == null || owner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
-      onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_UNAVAILABLE))
+      onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_UNAVAILABLE, null))
       return
     }
     val bindGeneration = ++generation
@@ -547,7 +557,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
   private fun failStart(error: Throwable) {
     ScannerLog.e(LOG_TAG, "Text camera binding failed", error)
     updateStatus()
-    onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_UNAVAILABLE))
+    onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_UNAVAILABLE, null))
   }
 
   /** Main: watches the camera bound for [bindGeneration]; a state queued for an earlier start finds a newer generation. */
@@ -580,7 +590,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     if (state.error?.type == CameraState.ErrorType.CRITICAL) {
       ScannerLog.e(LOG_TAG, "Text camera failed: ${state.error?.code}")
       stopCamera("camera error")
-      onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_UNAVAILABLE))
+      onError?.invoke(ScannerFailure(ScannerErrorCode.CAMERA_UNAVAILABLE, null))
       return
     }
     val open = state.type == CameraState.Type.OPEN
@@ -916,27 +926,32 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     captures.removeAll(waiting)
     if (captures.isEmpty()) resetCaptureRead()
     val crop = result.crop
-    val bitmap = bitmapOf(crop)
-    val uri = try { captureUri(bitmap) } finally { bitmap.recycle() }
-    if (debugLogging) log("text capture: ${result.lines.size} lines from $how, sharpness %.0f, ${if (result.focus != 0L) "in focus" else "out of focus"}, %d ms old".format(
-      result.sharpness, (newestNs - result.sensorNs) / 1_000_000) + ", edges ${describe(edgesOf(crop))}")
-    if (uri == null) {
+    var withoutCharacters: TextCapture? = null
+    var withCharacters: TextCapture? = null
+    try {
+      val bitmap = bitmapOf(crop)
+      val uri = try { captureUri(bitmap) } finally { bitmap.recycle() }
+      if (debugLogging) log("text capture: ${result.lines.size} lines from $how, sharpness %.0f, ${if (result.focus != 0L) "in focus" else "out of focus"}, %d ms old".format(
+        result.sharpness, (newestNs - result.sensorNs) / 1_000_000) + ", edges ${describe(edgesOf(crop))}")
+      if (uri == null) {
+        waiting.forEach { it.fail(ScannerErrorCode.CAPTURE_FAILED) }
+        return
+      }
+      if (waiting.any { it.includeCharacters }) {
+        withCharacters = TextCapture(uri, crop.width.toDouble(), crop.height.toDouble(), result.region,
+          captureWords(result.lines, crop.width.toFloat(), crop.height.toFloat(), includeCharacters = true))
+      }
+      if (waiting.any { !it.includeCharacters }) {
+        withoutCharacters = TextCapture(uri, crop.width.toDouble(), crop.height.toDouble(), result.region,
+          captureWords(result.lines, crop.width.toFloat(), crop.height.toFloat(), includeCharacters = false))
+      }
+    } catch (error: Throwable) {
+      ScannerLog.e(LOG_TAG, "Text capture delivery failed", error)
       waiting.forEach { it.fail(ScannerErrorCode.CAPTURE_FAILED) }
       return
     }
-    var withoutCharacters: TextCapture? = null
-    var withCharacters: TextCapture? = null
     waiting.forEach { pending ->
-      val capture = if (pending.includeCharacters) {
-        withCharacters ?: TextCapture(uri, crop.width.toDouble(), crop.height.toDouble(), result.region,
-          captureWords(result.lines, crop.width.toFloat(), crop.height.toFloat(), includeCharacters = true))
-          .also { withCharacters = it }
-      } else {
-        withoutCharacters ?: TextCapture(uri, crop.width.toDouble(), crop.height.toDouble(), result.region,
-          captureWords(result.lines, crop.width.toFloat(), crop.height.toFloat(), includeCharacters = false))
-          .also { withoutCharacters = it }
-      }
-      pending.resolve(capture)
+      pending.resolve(if (pending.includeCharacters) withCharacters!! else withoutCharacters!!)
     }
   }
 
@@ -981,29 +996,31 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     return "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
   }
 
-  /** Analysis thread: the lines recognized in [crop], read through a grey bitmap released once read; null when the
-   * recognizer is unavailable. */
+  /** Analysis thread: the lines recognized in [crop], read through a grey bitmap released once read; null when no
+   * open session recognizer is attached. */
   private fun recognize(crop: LumaCrop): List<RecognizedLine>? {
-    val client = recognizer() ?: return null
-    val bitmap = bitmapOf(crop)
-    val recognizing = System.nanoTime()
-    val text = try { Tasks.await(client.process(InputImage.fromBitmap(bitmap, 0))) } finally { bitmap.recycle() }
-    statRecognitions++
-    statRecognitionNs += System.nanoTime() - recognizing
-    return text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-      val bounds = line.boundingBox ?: return@mapNotNull null
-      // Corner points follow the text's slant, where the bounding boxes only frame it upright.
-      val words = line.elements.mapNotNull { element ->
-        element.boundingBox?.let { elementBounds ->
-          val chars = element.symbols.mapNotNull { symbol ->
-            symbol.boundingBox?.let { sb ->
-              RecognizedCharacter(symbol.text, sb.left.toFloat(), sb.right.toFloat(), symbol.confidence, quad(symbol.cornerPoints))
+    val session = analysisSession ?: return null
+    return session.useRecognizer { client ->
+      val bitmap = bitmapOf(crop)
+      val recognizing = System.nanoTime()
+      val text = try { Tasks.await(client.process(InputImage.fromBitmap(bitmap, 0))) } finally { bitmap.recycle() }
+      statRecognitions++
+      statRecognitionNs += System.nanoTime() - recognizing
+      text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+        val bounds = line.boundingBox ?: return@mapNotNull null
+        // Corner points follow the text's slant, where the bounding boxes only frame it upright.
+        val words = line.elements.mapNotNull { element ->
+          element.boundingBox?.let { elementBounds ->
+            val chars = element.symbols.mapNotNull { symbol ->
+              symbol.boundingBox?.let { sb ->
+                RecognizedCharacter(symbol.text, sb.left.toFloat(), sb.right.toFloat(), symbol.confidence, quad(symbol.cornerPoints))
+              }
             }
+            RecognizedWord(element.text, elementBounds.left.toFloat(), elementBounds.right.toFloat(), quad(element.cornerPoints), chars)
           }
-          RecognizedWord(element.text, elementBounds.left.toFloat(), elementBounds.right.toFloat(), quad(element.cornerPoints), chars)
-        }
-      }.ifEmpty { listOf(RecognizedWord(line.text, bounds.left.toFloat(), bounds.right.toFloat(), quad(line.cornerPoints))) }
-      RecognizedLine(words, bounds.top.toFloat(), bounds.bottom.toFloat(), line.confidence, quad(line.cornerPoints))
+        }.ifEmpty { listOf(RecognizedWord(line.text, bounds.left.toFloat(), bounds.right.toFloat(), quad(line.cornerPoints))) }
+        RecognizedLine(words, bounds.top.toFloat(), bounds.bottom.toFloat(), line.confidence, quad(line.cornerPoints))
+      }
     }
   }
 
@@ -1353,20 +1370,6 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
           }
         }
       }
-    }
-  }
-
-  /** Analysis thread. */
-  private fun recognizer(): TextRecognizer? {
-    recognizer?.let { return it }
-    if (recognizerFailed) return null
-    return try {
-      TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also { recognizer = it }
-    } catch (error: Throwable) {
-      recognizerFailed = true
-      ScannerLog.e(LOG_TAG, "ML Kit text recognition is unavailable", error)
-      mainHandler.post { if (!disposed) onError?.invoke(ScannerFailure(ScannerErrorCode.FEATURE_UNSUPPORTED)) }
-      null
     }
   }
 
