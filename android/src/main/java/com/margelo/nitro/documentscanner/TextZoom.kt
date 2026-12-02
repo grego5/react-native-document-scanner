@@ -31,6 +31,16 @@ internal class TextZoom {
     else -> fromNs!!
   }
 
+  /** The camera is already at [ratio] on a fresh bind, so frames count from the start with no zoom request. */
+  fun alreadyAt(ratio: Float): Boolean {
+    if (submitted != null) return false
+    submitted = ratio
+    confirmed = ratio
+    lastConfirmed = ratio
+    fromNs = Long.MIN_VALUE
+    return true
+  }
+
   /** A request for [ratio], or null when [ratio] is the one last submitted. */
   fun request(ratio: Float): Request? {
     if (ratio == submitted) return null

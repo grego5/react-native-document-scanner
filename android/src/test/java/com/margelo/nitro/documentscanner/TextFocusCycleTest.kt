@@ -64,6 +64,20 @@ class TextFocusCycleTest {
     repeat(BlurWatch.ENTER) { assertFalse(frame(Lens.LOCKED, blurred, generation = 2)) }
     cycle.sceneChanged()
     assertTrue(frame(Lens.LOCKED, blurred, generation = 2))
+    assertTrue(cycle.observedChange)
     assertEquals("text view changed", cycle.started())
+  }
+
+  @Test fun observedChangeFlagsSceneTransitionsForManualSeedReset() {
+    cycle.started()
+    repeat(BlurWatch.LEAVE) {
+      assertFalse(frame(Lens.LOCKED, sharp, generation = -1))
+      assertFalse(cycle.observedChange)
+    }
+    assertFalse(frame(Lens.LOCKED, sharp, quiet = false, turned = true, generation = -1))
+    assertTrue(cycle.observedChange)
+    assertTrue(frame(Lens.LOCKED, sharp, generation = -1))
+    assertFalse(cycle.observedChange)
+    assertEquals("phone turned", cycle.started())
   }
 }

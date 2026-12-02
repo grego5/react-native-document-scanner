@@ -294,9 +294,6 @@ open class HybridDocumentScannerCameraView(
       var whiteBalanceFlipped = false
       val changed = synchronized(metadataLock) {
         if (generation != metadataGeneration) return
-        latestFocusMode = afMode
-        if (afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED ||
-          afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED) bindingSawAfLock = true
         // Under the lock, so a retired binding's frames never reach the focus attempt.
         focus.observeFrame(result.frameNumber, afTrigger, afMode, afState)
         // When autofocus last reached focus, on the sensor clock, recorded with each frame so that frame alone decides
@@ -398,7 +395,6 @@ open class HybridDocumentScannerCameraView(
       if (scannerLensOn) finishFocus(cycle.failed("lock failed"))
     }
     override val confirmsLockFrames get() = hasSingleShotAutofocus
-    override fun resendLostTrigger(owner: FocusOwner) = !owner.scanners
     override val holdLensBetweenScans get() = scannerLensOn && hasSingleShotAutofocus
   })
   /** Main thread: what the bound use cases were built with, which hardware-dependent decisions read; null unbound. */
@@ -499,13 +495,6 @@ open class HybridDocumentScannerCameraView(
    * shot being taken to settle. */
   private var scannerLensOn = false
   private var scannerLensDeferred = false
-  private var startupFocus: StartupFocus? = null
-  @Volatile private var latestFocusMode: Int? = null
-  @Volatile private var bindingSawAfLock = false
-  private var seedFailedFor: ScanSessionState? = null
-  private var focusCameraId: String? = null
-  private var focusBoundAtMs = 0L
-  private var rememberedFocusGeneration: Long? = null
 
   /**
    * Main thread: applies a change to `focusLock` with live corners. Off releases the scanner's own lock, so continuous
@@ -523,7 +512,6 @@ open class HybridDocumentScannerCameraView(
     scannerLensOn = want
     cycle.reset()
     clearFocusSpot()
-    if (!want) handoffStartupFocus("focus lock disabled")
     // A released lock's cancellation re-aims continuous autofocus once it completes.
     if (want || releaseScannerLock("prop off") == FocusController.Release.NONE) aimContinuousFocus()
   }
@@ -590,18 +578,14 @@ open class HybridDocumentScannerCameraView(
     if (disposed) return
     val next = (requestedSession as? HybridScanSession)?.state
     if (next !== observedSession) {
-      if (observedSession != null && boundCamera != null) rememberedFocusGeneration = focus.snapshot.generation
       removeSessionObserver?.invoke()
       removeSessionObserver = null
       clearCapturePreview()
       observedSession = next
-      if (seedFailedFor !== next) seedFailedFor = null
-      if (startupFocus?.session !== next) handoffStartupFocus("session changed")
       next?.let { owner ->
         try {
           removeSessionObserver = owner.observe { snapshot ->
             if (observedSession === owner && snapshot.closed) {
-              if (startupFocus?.session === owner) handoffStartupFocus("session closed")
               if ((requestedSession as? HybridScanSession)?.state === owner) clearCapturePreview()
               captureAdmission.current?.takeIf { it.source.session === owner }?.let { rejectPromise(it.promise, ScannerException(ScannerErrorCode.PROCESSOR_DISPOSED)) }
               updateCaptureState()
@@ -1029,6 +1013,8 @@ open class HybridDocumentScannerCameraView(
       // Judgment starts from the frames and focus that follow the press.
       capture.frameCursor = liveDetector.frameHistory.cursor()
       capture.focus = focus.snapshot
+      if (requiresManagedFocus(capture) && scannerLensOn && hasSingleShotAutofocus &&
+        cycle.retryEnded("capture requested")) clearFocusSpot()
       // Frame results reach main only while a capture waits; evaluateCaptures unsubscribes once none does.
       liveDetector.frameAnalysisListener = ::evaluateCaptures
       updateCameraState()
@@ -1087,6 +1073,11 @@ open class HybridDocumentScannerCameraView(
     else -> FocusCycle.Lens.LOCKED
   }
 
+  /** Whether [capture] gates on a managed scanner focus lock. */
+  private fun requiresManagedFocus(capture: GatedCapture): Boolean =
+    props.focusLock && props.guide && capture.config.lowQualityControl && hasAutofocus &&
+      capture.config.requireFocus && !capture.skipLowQualityControl
+
   private fun evaluateCapture(capture: GatedCapture, captureUseCase: ImageCapture) {
     if (!isPending(capture.promise) || capture.stage != CaptureStage.WAITING) return
     val config = capture.config
@@ -1119,22 +1110,12 @@ open class HybridDocumentScannerCameraView(
     fun passiveHeld(state: CameraFrameState?) = props.focusLock && hasAutofocus && snapshot.owner == null &&
       state != null && printRun.anchoredAt(snapshot.generation, state.focusDiopters?.toDouble())
     // The managed path uses a new or held lock. An ended attempt cannot authorize a required-focus shot.
-    val managed = props.focusLock && props.guide && waitsForFocus && !capture.skipLowQualityControl
-    if (managed && (!hasSingleShotAutofocus ||
-        (startupFocus == null && latestFocusMode != CaptureResult.CONTROL_AF_MODE_AUTO &&
-          nowMs - focusBoundAtMs >= FOCUS_TIMEOUT_MS))) {
+    val managed = requiresManagedFocus(capture)
+    if (managed && !hasSingleShotAutofocus) {
       rejectPromise(capture.promise, ScannerException(ScannerErrorCode.CAPTURE_FOCUS_TIMEOUT))
       return
     }
-    if (!managed && startupFocus != null) {
-      handoffStartupFocus("capture without managed focus")
-      return
-    }
-    val manual = startupFocus?.takeIf {
-      managed && it.lockedAtNs != null && !it.clearing && !cycle.needsScan &&
-        latestFocusMode == CaptureResult.CONTROL_AF_MODE_OFF && !bindingSawAfLock
-    }
-    val pressFocus = if (managed && manual == null) pressFocus(snapshot, documentRequired) else null
+    val pressFocus = if (managed) pressFocus(snapshot, documentRequired) else null
     if (pressFocus == FocusCycle.PressFocus.UNCONFIRMED) {
       val code = if (documentRequired && liveDetector.frameHistory.latest()?.guide == null) {
         ScannerErrorCode.CAPTURE_DOCUMENT_TIMEOUT
@@ -1147,15 +1128,7 @@ open class HybridDocumentScannerCameraView(
     // frame carries when its focus was reached, so readiness and steadiness judge the same frame. A tap's lock is
     // exempt: the user chose that focus, and it holds until the tap ends even if the page arrived after it.
     val pageArrived = pageArrivedSensorNs
-    val pageFocusApplies = manual == null && documentRequired && hasAutofocus && snapshot.owner == null && pageArrived != null
-    val manualLockNs = manual?.lockedAtNs
-    if (manualLockNs != capture.manualLockNs) {
-      capture.manualLockNs = manualLockNs
-      capture.stability.reset()
-      capture.latest = null
-    }
-    fun manualFrame(frame: FrameRecord): Boolean = manual != null && manualLockNs != null &&
-      frame.sensorNs >= manualLockNs && manual.matches(frame.frame) && frame.focus?.verdict == FocusVerdict.SHARP
+    val pageFocusApplies = documentRequired && hasAutofocus && snapshot.owner == null && pageArrived != null
     fun predatesPage(state: CameraFrameState) =
       pageFocusApplies && (state.focusReachedSensorNs ?: Long.MIN_VALUE) < pageArrived
     val (frames, missed) = liveDetector.frameHistory.since(capture.frameCursor)
@@ -1172,7 +1145,7 @@ open class HybridDocumentScannerCameraView(
       if (!motionCheckEnabled) continue
       // A frame exposed while focus was lost does not continue the sequence; one without its result cannot tell.
       val state = frame.frame
-      val lacksFocus = if (manual != null) !manualFrame(frame) else state != null &&
+      val lacksFocus = state != null &&
         (!frameFocused(state.afState) || predatesPage(state)) && !passiveHeld(state)
       if (waitsForFocus && !capture.gate.focusSkipped && lacksFocus) {
         capture.stability.interrupt(StabilityBreak.UNFOCUSED)
@@ -1222,8 +1195,6 @@ open class HybridDocumentScannerCameraView(
       !hasAutofocus || !config.requireFocus -> true
       // A skipped gate waits only for a tap's scan in progress.
       skip -> !snapshot.scanning(nowMs)
-      manual != null -> latest != null && manualFrame(latest) &&
-        latest.ageNanos(System.nanoTime(), SystemClock.elapsedRealtimeNanos()) in 0..<FRESH_FOCUS_FRAME_NS
       // The cycle's accepted lock, judged on a frame exposed after it.
       pressFocus != null -> pressFocus == FocusCycle.PressFocus.ACCEPTED &&
         latest?.frame?.afMode == CaptureResult.CONTROL_AF_MODE_AUTO &&
@@ -1240,9 +1211,7 @@ open class HybridDocumentScannerCameraView(
     // Zero shutter lag saves the newest buffered frame CameraX found focused, exposed and balanced, however old, so a gated
     // shot waits for the newest frame to qualify, whether or not focus is required. A fixed-focus camera never reports
     // focus, so its buffer stays empty and CameraX takes a new frame.
-    // A manual lock is accepted only before this binding has supplied any AF-focused frames to the ZSL buffer.
-    // CameraX takes a fresh exposure when the buffer is empty.
-    val waitForZsl = config.lowQualityControl && binding?.zsl == true && hasAutofocus && manual == null
+    val waitForZsl = config.lowQualityControl && binding?.zsl == true && hasAutofocus
     // One age for the newest frame, so the focus and buffer checks judge it at the same instant.
     val latestAgeNs = latest?.takeIf { scanningFrame || waitForZsl }?.ageNanos(System.nanoTime(), SystemClock.elapsedRealtimeNanos())
     // Autofocus is still moving, so a focus wait outlasts its limit rather than fail or shoot halfway. An owned scan
@@ -1338,7 +1307,7 @@ open class HybridDocumentScannerCameraView(
         if (capture.gate.focusSkipped) logLifecycle("capture focus not settled document=${captureState.documentFound}; shooting")
         if (debugLoggingEnabled) {
           // For calibration: what let the shot through, logged again beside the photo's own sharpness.
-          capture.gateNote = "focus=${if (manual != null) "manual lock" else snapshot.owner?.name?.lowercase() ?: "passive"}" +
+          capture.gateNote = "focus=${snapshot.owner?.name?.lowercase() ?: "passive"}" +
             "${if (snapshot.owner != null) " locked=${snapshot.locked}" else ""} print=${printRun.print(snapshot.generation)} " +
             "verdict=${latest?.focus} af=$afState blur=${latest?.motion?.blur} drift=${latest?.gyroDrift} " +
             "acceleration=${latest?.acceleration} exposureMs=${latest?.frame?.exposureNs?.let { it / 1e6 }} " +
@@ -1346,7 +1315,6 @@ open class HybridDocumentScannerCameraView(
           capture.gateSensorNs = capture.stability.latestSensorNs
           logLifecycle("capture gate ${capture.gateNote}")
         }
-        capture.manualExposure = manual
         traceGate(fired = true)
         shoot(capture, captureUseCase)
       }
@@ -1430,11 +1398,6 @@ open class HybridDocumentScannerCameraView(
   private fun finishSavedCapture(capture: GatedCapture, photo: SavedCapture, elapsed: () -> Long) {
     val promise = capture.promise
     capture.physicalInFlight = false
-    if (capture.manualExposureMismatch && isPending(promise)) {
-      logLifecycle("capture rejected: still did not hold the verified manual focus")
-      rejectPromise(promise, ScannerException(ScannerErrorCode.CAPTURE_FOCUS_TIMEOUT))
-      return
-    }
     if (isPending(promise) && captureCurrent(capture)) advanceCapture(capture, CaptureStage.CAPTURED)
     val kept = try {
       val id = synchronized(this) {
@@ -1676,11 +1639,7 @@ open class HybridDocumentScannerCameraView(
           ?.getHighResolutionOutputSizes(ImageFormat.JPEG).orEmpty().toSet()
         val (captureMode, lightFallback) = captureModeFor(props, lowLightBoostSupported, hasFlash, atBind = true)
         if (lightFallback != null) logLifecycle("capture mode=$captureMode for $lightFallback, requested ${props.captureMode}")
-        // Put the default mode on the use case so it survives the controller replacing the viewport.
-        val supportsSingleShot = cameraInfo.cameraCharacteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
-          ?.contains(CaptureRequest.CONTROL_AF_MODE_AUTO) == true
         val preview = Preview.Builder()
-          .singleShotFocus(props.focusLock && props.guide && supportsSingleShot)
           .setTargetRotation(targetRotation)
           .build()
         val capture = ImageCapture.Builder()
@@ -1781,9 +1740,6 @@ open class HybridDocumentScannerCameraView(
         applyExposureCompensation()
         scannerLensOn = props.focusLock && props.guide
         scannerLensDeferred = false
-        focusCameraId = camera.info.cameraId
-        focusBoundAtMs = SystemClock.uptimeMillis()
-        startWithFocusSeed(camera, characteristics)
         aimContinuousFocus()
         applyLight()
         updateGyroscope()
@@ -1824,8 +1780,6 @@ open class HybridDocumentScannerCameraView(
       metadataGeneration = providerRequestGeneration
       liveDetector.frames.clear()
       autofocusState = AutofocusState.INACTIVE
-      latestFocusMode = null
-      bindingSawAfLock = false
       focusReachedSensorNs = null
       // A new binding re-evaluates the room lighting; CameraX turns the torch off with the camera. A rebind for the
       // light keeps the auto torch's decision, so the torch relights at once rather than after another dark second.
@@ -1838,10 +1792,6 @@ open class HybridDocumentScannerCameraView(
     light.unbind()
     // The camera keeps its interop options across bindings; drop this binding's capture callback with it.
     boundCamera?.let { stopFrameState(it) }
-    startupFocus?.let { mainHandler.removeCallbacksAndMessages(it) }
-    startupFocus = null
-    focusCameraId = null
-    rememberedFocusGeneration = null
     boundCamera = null
     statsFigures = null
     cameraFeatures = null
@@ -2001,11 +1951,6 @@ open class HybridDocumentScannerCameraView(
   private fun onPreviewTap(x: Float, y: Float) {
     val camera = boundCamera
     if (!props.tapToFocus || camera == null || hasShotInFlight()) return
-    if (startupFocus != null) {
-      handoffStartupFocus("tap focus") { onPreviewTap(x, y) }
-      return
-    }
-    if (scannerLensOn && hasSingleShotAutofocus && latestFocusMode != CaptureResult.CONTROL_AF_MODE_AUTO) return
     val factory = previewView.meteringPointFactory
     if (previewView.width > 0 && previewView.height > 0) {
       focusBoxOverlay.show(floatArrayOf(x / previewView.width, y / previewView.height,
@@ -2068,7 +2013,7 @@ open class HybridDocumentScannerCameraView(
   private fun aimContinuousFocus() {
     val camera = boundCamera ?: return
     // A pending cancellation aims it once it completes.
-    if (!hasAutofocus || focus.snapshot.owner != null || focus.resuming || startupFocus != null ||
+    if (!hasAutofocus || focus.snapshot.owner != null || focus.resuming ||
       scannerLensOn && hasSingleShotAutofocus) return
     val point = if (focusAim.centred || previewView.width == 0 || previewView.height == 0) {
       SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(FocusAim.CENTRE, FocusAim.CENTRE, FocusAim.AREA)
@@ -2116,8 +2061,7 @@ open class HybridDocumentScannerCameraView(
     if (disposed) return
     // A held lock the camera reports as `inactive` is reported `locked`.
     val camera = autofocusState
-    val held = focus.snapshot.let { it.owner != null && it.locked == true } ||
-      startupFocus?.let { it.lockedAtNs != null && !it.clearing && !cycle.needsScan } == true
+    val held = focus.snapshot.let { it.owner != null && it.locked == true }
     val state = if (held && camera == AutofocusState.INACTIVE) AutofocusState.LOCKED else camera
     focusBoxOverlay.state(state)
     if (state == emittedAutofocus) return
@@ -2141,15 +2085,10 @@ open class HybridDocumentScannerCameraView(
       // Every frame's steadiness, so a move between two candidates still restarts the cycle.
       val quiet = sensed?.quiet ?: steadiness.stable
       if (props.focusLock) cycle.motion(frame.sensorNs, quiet)
-      observeStartupFocus(frame, quiet)
       // Only frames exposed since focus last changed hands judge it, as for a capture.
       if (frame.after(snapshot.changedRealtimeNs, snapshot.changedNs)) {
         printRun.observe(snapshot.generation, frame.focus, frame.frame?.lensMoving == true,
           frame.frame?.focusDiopters?.toDouble(), depthOfField?.toleranceDiopters)
-        if (quiet && snapshot.owner == FocusOwner.PAGE && snapshot.locked == true &&
-          printRun.print(snapshot.generation) == FocusCycle.Print.SHARP && frame.focus?.verdict == FocusVerdict.SHARP) {
-          rememberFocusSeed(snapshot.generation, frame)
-        }
       }
       traceSteadiness(frame, sensed)
     }
@@ -2210,11 +2149,15 @@ open class HybridDocumentScannerCameraView(
       clearFocusSpot()
       return
     }
+    val lens = cycleLens(held)
     val page = hint.corners?.takeIf { hint.confirmed }
     val lastPage = focusPageSeenNs
-    val pageLost = page == null && lastPage != null && hint.sensorNs - lastPage >= PAGE_LOST_NS
+    // Pause page-loss expiry while the lens sweeps: sweep blur hides a stationary page, whereas a page that really
+    // moved away stays missing once the scan settles and expires normally then.
+    val pageLost = lens != FocusCycle.Lens.SCANNING && page == null && lastPage != null && hint.sensorNs - lastPage >= PAGE_LOST_NS
     val pageArrived = page != null && lastPage == null
-    if (page != null) focusPageSeenNs = hint.sensorNs else if (pageLost) focusPageSeenNs = null
+    if (page != null || (lens == FocusCycle.Lens.SCANNING && lastPage != null)) focusPageSeenNs = hint.sensorNs
+    else if (pageLost) focusPageSeenNs = null
 
     val lockedGuide = held.owner == FocusOwner.GUIDE && held.locked == true
     if (lockedGuide && guideSettledGeneration != held.generation) {
@@ -2235,18 +2178,11 @@ open class HybridDocumentScannerCameraView(
       torchChanged -> "torch changed"
       else -> null
     }
-    val seed = startupFocus?.takeUnless { it.clearing }
-    val manualHeld = seed?.lockedAtNs != null
-    val print = if (held.locked == true || manualHeld) printRun.print(held.generation) else FocusCycle.Print.UNSURE
-    val lens = if (manualHeld) FocusCycle.Lens.LOCKED else cycleLens(held)
+    val print = if (held.locked == true) printRun.print(held.generation) else FocusCycle.Print.UNSURE
     val changed = cycle.observe(lens, held.generation, print, deviceTurned(hint.sensorNs), event)
-    if (changed) {
-      seed?.resetEvidence()
-      emitAutofocus()
-    }
     if (changed || !steadyHold && cycle.needsScan) clearFocusSpot()
     if (!steadyHold || hasShotInFlight()) return
-    if (!manualHeld && lens == FocusCycle.Lens.LOCKED && print == FocusCycle.Print.DEFOCUSED) {
+    if (lens == FocusCycle.Lens.LOCKED && print == FocusCycle.Print.DEFOCUSED) {
       finishFocus(cycle.failed("print defocused under the lock"))
     }
     if (page != null && pointOnPage != null && !cycle.needsScan) {
@@ -2272,24 +2208,7 @@ open class HybridDocumentScannerCameraView(
       (++spotRequests).also(liveDetector::requestSpot)
     }
     if (!focusSpot.ready) return
-    startupFocus?.let { seed ->
-      if (seed.clearing) return
-      val sample = liveDetector.frameHistory.latest()
-      if (!bindingSawAfLock && page != null && seed.verified && sample != null &&
-        seed.matches(sample.frame) && sample.focus?.verdict == FocusVerdict.SHARP) {
-        val why = cycle.started()
-        seed.lockedAtNs = sample.sensorNs
-        focusCameraId?.let { id -> seed.session.rememberFocusSeed(id, seed.diopters) }
-        logLifecycle("verified manual page lock diopters=${seed.diopters} reason=$why elapsed=${SystemClock.uptimeMillis() - focusBoundAtMs}ms")
-        emitAutofocus()
-        scheduleCaptureEvaluation()
-      } else if (bindingSawAfLock || seed.evidence.rejected ||
-        (!seed.matches(sample?.frame) && SystemClock.uptimeMillis() - focusBoundAtMs >= STARTUP_SEED_SETTLE_MS)) {
-        handoffStartupFocus("manual focus not verified")
-      }
-      return
-    }
-    if (latestFocusMode == CaptureResult.CONTROL_AF_MODE_AUTO) scanScene(camera, hint, page, held.owner != null)
+    scanScene(camera, hint, page, held.owner != null)
   }
 
   private fun scanScene(camera: BoundCamera, hint: LiveFocusCandidate, page: DocumentCorners?, replacing: Boolean) {
@@ -2310,7 +2229,7 @@ open class HybridDocumentScannerCameraView(
 
   private fun finishFocus(why: String?) {
     if (why == null) return
-    logLifecycle("focus lock ended without confirmation: $why; waiting for a scene change")
+    logLifecycle("focus lock ended without confirmation: $why; waiting for a scene change or capture press")
     scheduleCaptureEvaluation()
   }
 
@@ -2399,97 +2318,6 @@ open class HybridDocumentScannerCameraView(
     if (liveDetector.cameraOptics != null && needed) gyroscope.start() else gyroscope.stop()
   }
 
-  /** Warm the preview only. Capture still requires the regular scan and fresh focus evidence. */
-  private fun startWithFocusSeed(camera: BoundCamera, characteristics: CameraCharacteristics) {
-    val session = (requestedSession as? HybridScanSession)?.state ?: return
-    val id = focusCameraId ?: return
-    if (!scannerLensOn || !hasSingleShotAutofocus || depthOfField == null ||
-      session === seedFailedFor || session.isClosed) return
-    val remembered = session.focusSeed(id)
-    val distance = startupFocusDistance(characteristics, remembered ?: INITIAL_FOCUS_SEED) ?: return
-    val seed = StartupFocus(camera, session, distance, requireNotNull(depthOfField).toleranceDiopters)
-    startupFocus = seed
-    logLifecycle("startup focus seed requested diopters=${seed.diopters} source=${if (remembered == null) "default" else "session"}")
-    try {
-      val applied = camera.control.applyStartupFocus(seed.diopters)
-      applied.addListener({
-        if (startupFocus === seed && !seed.clearing) {
-          runCatching { applied.get() }.onFailure {
-            seedFailedFor = seed.session
-            handoffStartupFocus("seed request failed")
-          }
-        }
-      }, ContextCompat.getMainExecutor(themedContext))
-    } catch (_: Exception) {
-      seedFailedFor = seed.session
-      handoffStartupFocus("seed request failed")
-    }
-  }
-
-  private fun observeStartupFocus(frame: FrameRecord, quiet: Boolean) {
-    val seed = startupFocus ?: return
-    if (seed.clearing) return
-    val matches = seed.matches(frame.frame)
-    if (matches && !seed.settled) {
-      seed.settled = true
-      logLifecycle("startup focus seed settled diopters=${frame.frame?.focusDiopters} elapsed=${SystemClock.uptimeMillis() - focusBoundAtMs}ms")
-    }
-    seed.evidence.observe(quiet && matches, frame.guide != null && frame.focus?.verdict == FocusVerdict.SHARP)
-  }
-
-  private fun rememberFocusSeed(generation: Long, frame: FrameRecord) {
-    if (rememberedFocusGeneration == generation) return
-    val id = focusCameraId ?: return
-    val session = (requestedSession as? HybridScanSession)?.state ?: return
-    if (session !== observedSession) return
-    val metadata = frame.frame ?: return
-    val diopters = metadata.focusDiopters?.takeIf { it.isFinite() && it >= 0f } ?: return
-    if (metadata.lensMoving || metadata.afMode != CaptureResult.CONTROL_AF_MODE_AUTO) return
-    val first = rememberedFocusGeneration == null
-    rememberedFocusGeneration = generation
-    session.rememberFocusSeed(id, diopters)
-    logLifecycle("verified page lock diopters=$diopters first=$first elapsed=${SystemClock.uptimeMillis() - focusBoundAtMs}ms")
-  }
-
-  /** Switch from manual directly to single-shot mode before any trigger. */
-  private fun handoffStartupFocus(why: String, queuedTap: (() -> Unit)? = null) {
-    val seed = startupFocus ?: return
-    if (queuedTap != null) seed.queuedTap = queuedTap
-    if (seed.clearing) return
-    seed.clearing = true
-    logLifecycle("startup focus handoff reason=$why settled=${seed.settled} elapsed=${SystemClock.uptimeMillis() - focusBoundAtMs}ms")
-    mainHandler.postAtTime({ failStartupHandoff(seed) }, seed, SystemClock.uptimeMillis() + STARTUP_SEED_CLEAR_MS)
-    try {
-      val cleared = seed.camera.control.enableSingleShotFocus()
-      cleared.addListener({
-        if (startupFocus === seed) {
-          if (runCatching { cleared.get() }.isFailure) {
-            failStartupHandoff(seed)
-          } else {
-            mainHandler.removeCallbacksAndMessages(seed)
-            startupFocus = null
-            val tap = seed.queuedTap
-            if (tap != null && seed.session === (requestedSession as? HybridScanSession)?.state) tap()
-            scheduleCaptureEvaluation()
-          }
-        }
-      }, ContextCompat.getMainExecutor(themedContext))
-    } catch (_: Exception) {
-      mainHandler.post { failStartupHandoff(seed) }
-    }
-  }
-
-  /** Rebuild once in idle single-shot mode if the manual seed could not be handed off. */
-  private fun failStartupHandoff(seed: StartupFocus) {
-    if (startupFocus !== seed) return
-    mainHandler.removeCallbacksAndMessages(seed)
-    seedFailedFor = seed.session
-    logLifecycle("startup focus handoff failed; rebinding in single-shot mode")
-    // stopCamera settles a waiting capture before replacing its use cases.
-    stopCamera("startup-focus-handoff")
-    if (props.active) startCamera()
-  }
-
   /**
    * Receives the bound session's repeating capture results on the camera thread. The controller rebuilds the session
    * config without its interop options, so the callback is set on the camera control, which keeps it across the
@@ -2533,9 +2361,6 @@ open class HybridDocumentScannerCameraView(
             captureAdmission.current?.takeIf { it.shutterRealtimeNs != 0L }?.also {
               it.stillSensorNs = sensorNs
               it.stillExposureNs = exposureNs
-              it.manualExposure?.let { held ->
-                it.manualExposureMismatch = reprocess || held.mismatch(afMode, lens, lensState, afState)
-              }
             }?.shutterRealtimeNs
           }
           logLifecycle("capture still frame reprocess=$reprocess intent=$intent " +
@@ -2769,31 +2594,6 @@ open class HybridDocumentScannerCameraView(
    * decision and relights at once instead of after another dark second; [CONFIGURATION] re-evaluates the room. */
   private enum class RebindReason { CONFIGURATION, LIGHT }
 
-
-  /** One takePhoto's progress through its gate; main thread. */
-  private class StartupFocus(val camera: BoundCamera, val session: ScanSessionState, val diopters: Float,
-    private val tolerance: Double,
-  ) {
-    var settled = false
-    var clearing = false
-    var lockedAtNs: Long? = null
-    var queuedTap: (() -> Unit)? = null
-    val evidence = ManualFocusEvidence()
-    val verified: Boolean get() = evidence.verified
-
-    fun matches(frame: CameraFrameState?): Boolean =
-      frame?.afMode == CaptureResult.CONTROL_AF_MODE_OFF && !frame.lensMoving &&
-        frame.focusDiopters?.let { kotlin.math.abs(it - diopters) <= tolerance } == true
-
-    fun mismatch(afMode: Int?, distance: Float?, lensState: Int?, afState: Int?): Boolean =
-      (afMode != null && afMode != CaptureResult.CONTROL_AF_MODE_OFF) ||
-        (distance != null && (!distance.isFinite() || kotlin.math.abs(distance - diopters) > tolerance)) ||
-        lensState == CaptureResult.LENS_STATE_MOVING ||
-        afState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN || afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN
-
-    fun resetEvidence() = evidence.reset()
-  }
-
   private class GatedCapture(val promise: Promise<CameraCaptureResult>, val requestedMs: Long, val skipLowQualityControl: Boolean,
     val source: SessionCapture, val config: ResolvedProps, val generation: Long) {
     var physicalInFlight = false
@@ -2805,9 +2605,6 @@ open class HybridDocumentScannerCameraView(
     /** The next frame results to consume, and the newest consumed frame exposed since the last focus change. */
     var frameCursor = 0L
     var latest: FrameRecord? = null
-    var manualLockNs: Long? = null
-    var manualExposure: StartupFocus? = null
-    var manualExposureMismatch = false
     var inferenceFinished = false
     /** The focus snapshot the consumed frames were evaluated against; a newer generation restarts the sequence. */
     var focus = FocusSnapshot(0, null, null, 0, 0, 0)
@@ -2851,9 +2648,6 @@ open class HybridDocumentScannerCameraView(
     const val STEADY_TIMEOUT_MS = 1_000L
     /** How long a capture waits for its page and for focus; autofocus still moving extends the focus wait. */
     const val FOCUS_TIMEOUT_MS = 4_000L
-    const val INITIAL_FOCUS_SEED = 4.0f
-    const val STARTUP_SEED_SETTLE_MS = 500L
-    const val STARTUP_SEED_CLEAR_MS = 1_000L
     /** A capture's first focus scan and its one retry. */
     const val MAX_CAPTURE_SCANS = 2
     /** How recent a frame must be for its scanning autofocus state to extend a focus wait; also how long a settled

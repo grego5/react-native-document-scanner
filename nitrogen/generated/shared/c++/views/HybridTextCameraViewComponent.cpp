@@ -27,6 +27,7 @@ namespace margelo::nitro::documentscanner::views {
     guide(nitro::ReactProp<std::optional<TextGuide>>::fromRawValue("TextCameraView", "guide", rawProps, sourceProps.guide)),
     tapToFocus(nitro::ReactProp<std::optional<bool>>::fromRawValue("TextCameraView", "tapToFocus", rawProps, sourceProps.tapToFocus)),
     focusLock(nitro::ReactProp<std::optional<bool>>::fromRawValue("TextCameraView", "focusLock", rawProps, sourceProps.focusLock)),
+    initialFocusDistanceCm(nitro::ReactProp<std::optional<double>>::fromRawValue("TextCameraView", "initialFocusDistanceCm", rawProps, sourceProps.initialFocusDistanceCm)),
     zoom(nitro::ReactProp<std::optional<double>>::fromRawValue("TextCameraView", "zoom", rawProps, sourceProps.zoom)),
     torch(nitro::ReactProp<std::optional<TextTorchMode>>::fromRawValue("TextCameraView", "torch", rawProps, sourceProps.torch)),
     analysisFrameWidth(nitro::ReactProp<std::optional<double>>::fromRawValue("TextCameraView", "analysisFrameWidth", rawProps, sourceProps.analysisFrameWidth)),
@@ -46,6 +47,7 @@ namespace margelo::nitro::documentscanner::views {
       case hashString("guide"): return true;
       case hashString("tapToFocus"): return true;
       case hashString("focusLock"): return true;
+      case hashString("initialFocusDistanceCm"): return true;
       case hashString("zoom"): return true;
       case hashString("torch"): return true;
       case hashString("analysisFrameWidth"): return true;

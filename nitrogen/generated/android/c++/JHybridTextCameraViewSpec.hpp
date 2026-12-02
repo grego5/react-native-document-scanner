@@ -62,6 +62,8 @@ namespace margelo::nitro::documentscanner {
     void setTapToFocus(std::optional<bool> tapToFocus) override;
     std::optional<bool> getFocusLock() override;
     void setFocusLock(std::optional<bool> focusLock) override;
+    std::optional<double> getInitialFocusDistanceCm() override;
+    void setInitialFocusDistanceCm(std::optional<double> initialFocusDistanceCm) override;
     std::optional<double> getZoom() override;
     void setZoom(std::optional<double> zoom) override;
     std::optional<TextTorchMode> getTorch() override;

@@ -67,6 +67,12 @@ abstract class HybridTextCameraViewSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
+  abstract var initialFocusDistanceCm: Double?
+  
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
   abstract var zoom: Double?
   
   @get:DoNotStrip

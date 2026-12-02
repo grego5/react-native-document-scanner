@@ -134,6 +134,13 @@ export interface TextCameraProps extends HybridViewProps {
    */
   focusLock?: boolean
   /**
+   * Starting manual focus distance in centimetres for the initial startup seed before the session remembers a verified
+   * lock, clamped to the lens's supported range; defaults to 10. Sampled when startup seeding runs, so updating it
+   * during an active scan does not re-seed the lens, and a remembered session distance takes precedence on reopen.
+   * Android only, used when `focusLock` is enabled.
+   */
+  initialFocusDistanceCm?: number
+  /**
    * Zoom ratio, clamped to the camera's range; defaults to 1. Zoom lets close-up text fill the region from farther away,
    * inside the lens's focus range, and gives small print more detail, since the camera crops its sensor before scaling
    * the frames read. Some phones switch to another lens at higher ratios. Android only.

@@ -92,6 +92,7 @@ export function TextCamera({
   guideColor,
   tapToFocus = true,
   focusLock = true,
+  initialFocusDistanceCm,
   zoom = 1,
   torch = 'off',
   analysisFrameWidth = 1280,
@@ -130,6 +131,7 @@ export function TextCamera({
       guide={nativeGuideConfig}
       tapToFocus={tapToFocus}
       focusLock={focusLock}
+      initialFocusDistanceCm={initialFocusDistanceCm}
       zoom={zoom}
       torch={torch}
       analysisFrameWidth={analysisFrameWidth}

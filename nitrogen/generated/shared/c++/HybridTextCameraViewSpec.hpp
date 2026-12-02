@@ -75,6 +75,8 @@ namespace margelo::nitro::documentscanner {
       virtual void setTapToFocus(std::optional<bool> tapToFocus) = 0;
       virtual std::optional<bool> getFocusLock() = 0;
       virtual void setFocusLock(std::optional<bool> focusLock) = 0;
+      virtual std::optional<double> getInitialFocusDistanceCm() = 0;
+      virtual void setInitialFocusDistanceCm(std::optional<double> initialFocusDistanceCm) = 0;
       virtual std::optional<double> getZoom() = 0;
       virtual void setZoom(std::optional<double> zoom) = 0;
       virtual std::optional<TextTorchMode> getTorch() = 0;

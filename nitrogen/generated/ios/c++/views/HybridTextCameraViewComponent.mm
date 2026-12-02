@@ -134,6 +134,12 @@ using namespace margelo::nitro::documentscanner::views;
           : !newViewProps.focusLock.hasSameValue(oldViewProps->focusLock)) {
       swiftPart.setFocusLock(newViewProps.focusLock.get());
     }
+    // initialFocusDistanceCm: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.initialFocusDistanceCm.isProvided()
+          : !newViewProps.initialFocusDistanceCm.hasSameValue(oldViewProps->initialFocusDistanceCm)) {
+      swiftPart.setInitialFocusDistanceCm(newViewProps.initialFocusDistanceCm.get());
+    }
     // zoom: optional
     if (oldViewProps == nullptr
           ? newViewProps.zoom.isProvided()

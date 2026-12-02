@@ -179,4 +179,16 @@ class FocusCycleTest {
     run.observe(3, unknown, true, 4.0, .321)
     assertEquals(Print.UNSURE, run.print(3))
   }
+
+  @Test fun retryEndedArmsOneScanForAnExplicitPress() {
+    val cycle = FocusCycle()
+    assertFalse(cycle.retryEnded("capture requested"))
+    assertEquals("initial steady hold", cycle.started())
+    assertEquals("print defocused under the lock", cycle.failed("print defocused under the lock"))
+    assertEquals(FocusCycle.PressFocus.UNCONFIRMED, cycle.pressFocus(Lens.LOCKED, Print.DEFOCUSED))
+    assertTrue(cycle.retryEnded("capture requested"))
+    assertFalse(cycle.retryEnded("capture requested"))
+    assertEquals(FocusCycle.PressFocus.WORKING, cycle.pressFocus(Lens.LOCKED, Print.DEFOCUSED))
+    assertEquals("capture requested", cycle.started())
+  }
 }

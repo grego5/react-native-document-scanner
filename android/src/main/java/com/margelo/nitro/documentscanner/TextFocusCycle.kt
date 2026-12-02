@@ -10,10 +10,13 @@ internal class TextFocusCycle {
   val awaitingScan: Boolean get() = cycle.needsScan
   var verified = false
     private set
+  var observedChange = false
+    private set
 
   fun reset() {
     cycle.reset()
     changed = false
+    observedChange = false
     clearEdges()
   }
 
@@ -48,7 +51,8 @@ internal class TextFocusCycle {
       else -> FocusCycle.Print.UNSURE
     }
     cycle.motion(sensorNs, quiet)
-    if (cycle.observe(lens, generation, print, turned, if (changed) "text view changed" else null)) clearEdges()
+    observedChange = cycle.observe(lens, generation, print, turned, if (changed) "text view changed" else null)
+    if (observedChange) clearEdges()
     changed = false
     verified = lens == FocusCycle.Lens.LOCKED && quiet && edges != null && sharp >= BlurWatch.LEAVE && !cycle.needsScan
     return quiet && lens != FocusCycle.Lens.SCANNING && cycle.needsScan

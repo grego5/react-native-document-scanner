@@ -54,6 +54,7 @@ namespace margelo::nitro::documentscanner::views {
     nitro::ReactProp<std::optional<TextGuide>> guide;
     nitro::ReactProp<std::optional<bool>> tapToFocus;
     nitro::ReactProp<std::optional<bool>> focusLock;
+    nitro::ReactProp<std::optional<double>> initialFocusDistanceCm;
     nitro::ReactProp<std::optional<double>> zoom;
     nitro::ReactProp<std::optional<TextTorchMode>> torch;
     nitro::ReactProp<std::optional<double>> analysisFrameWidth;
@@ -69,6 +70,7 @@ namespace margelo::nitro::documentscanner::views {
              guide.hasSameValue(other.guide) &&
              tapToFocus.hasSameValue(other.tapToFocus) &&
              focusLock.hasSameValue(other.focusLock) &&
+             initialFocusDistanceCm.hasSameValue(other.initialFocusDistanceCm) &&
              zoom.hasSameValue(other.zoom) &&
              torch.hasSameValue(other.torch) &&
              analysisFrameWidth.hasSameValue(other.analysisFrameWidth) &&
@@ -85,6 +87,7 @@ namespace margelo::nitro::documentscanner::views {
              guide.isProvided() ||
              tapToFocus.isProvided() ||
              focusLock.isProvided() ||
+             initialFocusDistanceCm.isProvided() ||
              zoom.isProvided() ||
              torch.isProvided() ||
              analysisFrameWidth.isProvided() ||

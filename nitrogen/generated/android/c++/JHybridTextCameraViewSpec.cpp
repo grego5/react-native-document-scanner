@@ -152,6 +152,15 @@ namespace margelo::nitro::documentscanner {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JBoolean> /* focusLock */)>("setFocusLock");
     method(_javaPart, focusLock.has_value() ? jni::JBoolean::valueOf(focusLock.value()) : nullptr);
   }
+  std::optional<double> JHybridTextCameraViewSpec::getInitialFocusDistanceCm() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getInitialFocusDistanceCm");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->value()) : std::nullopt;
+  }
+  void JHybridTextCameraViewSpec::setInitialFocusDistanceCm(std::optional<double> initialFocusDistanceCm) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* initialFocusDistanceCm */)>("setInitialFocusDistanceCm");
+    method(_javaPart, initialFocusDistanceCm.has_value() ? jni::JDouble::valueOf(initialFocusDistanceCm.value()) : nullptr);
+  }
   std::optional<double> JHybridTextCameraViewSpec::getZoom() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getZoom");
     auto __result = method(_javaPart);

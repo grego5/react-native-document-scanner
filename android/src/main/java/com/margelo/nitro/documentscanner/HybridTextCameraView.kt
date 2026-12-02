@@ -144,6 +144,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
   override var torch: TextTorchMode? = null
   override var analysisFrameWidth: Double? = null
   override var focusLock: Boolean? = null
+  override var initialFocusDistanceCm: Double? = null
   override var zoom: Double? = null
   override var onGuideLayout: ((layout: TextGuideLayout) -> Unit)? = null
     set(value) { field = value; emittedGuideLayout = null; emitGuideLayout() }
@@ -267,10 +268,10 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       mainHandler.post { startCapture(session, timeout, includeCharacters, done) }
     }
   }
-  /** A read frame: [crop] of [region], exposed at [sensorNs] in [focus], 0 for none, the [lines] recognized in it, and
-   * its [edges] width in pixels, null when unmeasured. */
+  /** A read frame: [crop] of [region], exposed at [sensorNs] in [focus], 0 for none, the [lines] recognized in it, its
+   * [edges] width in pixels, null when unmeasured, and [readId] for a background read (0 when untagged). */
   private class TextShot(val crop: LumaCrop, val lines: List<RecognizedLine>, val focus: Long, val region: TextRegion,
-    val sharpness: Double, val sensorNs: Long, val edges: Double?) {
+    val sharpness: Double, val sensorNs: Long, val edges: Double?, val readId: Long = 0L) {
     /** Text found in a frame sharp enough to trust what it says. */
     val readable get() = lines.isNotEmpty() && BlurWatch.sharp(edges)
   }
@@ -288,8 +289,12 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
   private var shot: TextShot? = null
   /** Analysis thread: captures waiting for a read frame. */
   private val captures = mutableListOf<PendingCapture>()
-  /** Analysis thread: whether the waiting captures checked current reads, and the focus whose read they
-   * turned down for finding no text, so the lock's read, whatever it finds, is the one returned. */
+  /** Analysis thread: the focus ID and monotonic read identity owned by the analysis worker; bumps on a new focus or
+   * an in-place sharp scene refresh so capture rejection tracks the rejected read rather than only the lens lock. */
+  private var readFocus = 0L
+  private var readId = 0L
+  /** Analysis thread: whether the waiting captures checked current reads, and the analysis read ID they turned down
+   * for finding no text, so a later read is eligible even under the same focus. */
   private var captureCheckedRead = false
   private var captureRejected: Long? = null
   /** Analysis thread: tells when the view moves or changes, which the motion sensors cannot see. */
@@ -708,7 +713,9 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       val edges = if (box == null || frame.scanning) null
       else regionEdgeWidth(plane.buffer, plane.rowStride, plane.pixelStride, box[0], box[1], box[2], box[3], edgeScratch)
       if (frame.focusSession != 0L) {
-        if (!frame.scanning) lockAim = textureAim(image, region)
+        if (!frame.scanning && (frame.focus == 0L || frame.focusPending || lockAim == null)) {
+          lockAim = textureAim(image, region)
+        }
         val judged = edges?.median.takeUnless { sweeping }
         mainHandler.post { onFocusFrame(frame.focusSession, frame.regionRevision, sensorNs, still, judged) }
       }
@@ -719,6 +726,10 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       }
       // Frames queued while a focus began were exposed before it.
       val inFocus = if (!frame.focusPending && sensorNs >= frame.focusFromNs) frame.focus else 0L
+      if (inFocus != readFocus) {
+        readFocus = inFocus
+        if (inFocus != 0L) readId++
+      }
       // A read belongs to the focus it was taken in: once that focus ends, a capture waits for the next one's.
       if (shot?.let { it.focus != frame.focus } == true) shot = null
       if (box == null) return
@@ -731,17 +742,27 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
         mainHandler.post { if (bindGeneration == generation) onBlurred(now, edges?.median) }
       }
       newestNs = sensorNs
-      if (frames.wants(sensorNs, score, inFocus)) frames.add(FrameRing.Entry(sensorNs, score, inFocus, cropUpright(image, box)))
       if (viewWatch.changed(inFocus, thumb, score)) {
         // The page moved, or the lens no longer suits the view, as after moving nearer or farther: the read no longer
-        // shows it. Whether the lens refocuses is the print's blur to tell.
-        if (debugLogging) log("text view changed under the focus: sharpness %.0f, read at %.0f".format(score, shot?.sharpness ?: 0.0))
-        if (frame.focusSession != 0L && BlurWatch.sharp(edges?.median)) mainHandler.post {
-          if (snapshot.focusSession == frame.focusSession && snapshot.focus == inFocus &&
-            snapshot.regionRevision == frame.regionRevision) textCycle?.sceneChanged()
-        }
+        // shows it. Drop pre-change crops on both branches; sharp print refreshes the read in place, while soft print
+        // arms a refocus.
+        val sharpView = BlurWatch.sharp(edges?.median)
+        if (debugLogging) log("text view changed under the focus: sharpness %.0f, read at %.0f, %s".format(
+          score, shot?.sharpness ?: 0.0, if (sharpView) "refreshing read" else "refocusing"))
+        frames.clear()
         shot = null
+        if (sharpView) {
+          focusedRead.reset()
+          viewWatch.reset()
+          if (inFocus != 0L) readId++
+        } else if (frame.focusSession != 0L) {
+          mainHandler.post {
+            if (snapshot.focusSession == frame.focusSession && snapshot.focus == inFocus &&
+              snapshot.regionRevision == frame.regionRevision) textCycle?.sceneChanged()
+          }
+        }
       }
+      if (frames.wants(sensorNs, score, inFocus)) frames.add(FrameRing.Entry(sensorNs, score, inFocus, cropUpright(image, box)))
       if (focusedRead.sampled(inFocus)) readFocused(inFocus, region, thumb)
     } catch (error: Throwable) {
       log("text frame failed ${error.javaClass.simpleName}")
@@ -762,7 +783,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
         "${describe(edges)}${lensNote()}")
     }
     viewWatch.reference(focus, thumb, entry.sharpness)
-    shot = TextShot(entry.image, lines, focus, region, entry.sharpness, entry.sensorNs, edges?.median)
+    shot = TextShot(entry.image, lines, focus, region, entry.sharpness, entry.sensorNs, edges?.median, readId)
   }
 
   /** Analysis thread: forgets what was kept for an earlier revision of [frame], as for another region or zoom; true
@@ -788,6 +809,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     frames.clear()
     focusedRead.reset()
     viewWatch.reset()
+    readFocus = 0L
     shot = null
     blurWatch.reset()?.let { now -> mainHandler.post { onBlurred(now, null) } }
   }
@@ -867,7 +889,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       result = firstLook()
       if (result == null) {
         captureCheckedRead = true
-        captureRejected = snapshot.focus
+        captureRejected = if (readFocus != 0L) readId else 0L
         if (debugLogging) log("text capture: waiting for readable frames")
       } else if (result !== shot) {
         how = "the sharpest kept frame, read now"
@@ -911,7 +933,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
 
   /** Analysis thread: the current focus's read, when readable and not the one the waiting captures turned down. */
   private fun lockRead(): TextShot? = shot?.takeIf {
-    !snapshot.focusPending && it.focus != captureRejected && it.focus != 0L && it.readable
+    !snapshot.focusPending && it.focus != 0L && it.readId != captureRejected && it.readable
   }
 
   /** Analysis thread: the sharpest kept frame, read now; null without a frame, or when the recognizer reads nothing. */
@@ -1088,20 +1110,30 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     wasTurned = turned
     val held = focus.snapshot
     if (held.owner == FocusOwner.TAP) return
+    val metadata = lensFrames.at(sensorNs)
+    val seed = startupFocus?.takeUnless { it.clearing }
+    val matchesSeed = seed?.matches(metadata) == true
+    if (seed != null) {
+      if (matchesSeed && !seed.settled) {
+        seed.settled = true
+        log("text startup focus seed settled diopters=${metadata?.focusDiopters} elapsed=${focusElapsed()}ms")
+      }
+      seed.evidence.observe(quiet && matchesSeed, BlurWatch.sharp(edges))
+    }
+    val manualHeld = seed?.locked == true
     val lens = when {
+      manualHeld -> FocusCycle.Lens.LOCKED
       held.owner == null -> FocusCycle.Lens.FREE
       held.locked == null -> FocusCycle.Lens.SCANNING
       else -> FocusCycle.Lens.LOCKED
     }
-    val metadata = lensFrames.at(sensorNs)
-    val seed = startupFocus
-    if (seed != null && !seed.settled && !seed.clearing && metadata?.afMode == CaptureResult.CONTROL_AF_MODE_OFF &&
-      !metadata.lensMoving && metadata.focusDiopters?.let { abs(it - seed.distance) <= .35f } == true) {
-      seed.settled = true
-      log("text startup focus seed settled diopters=${metadata.focusDiopters} elapsed=${focusElapsed()}ms")
-    }
+    val cycleGeneration = if (manualHeld) -seed.lockGeneration else held.generation
     val lockEdges = edges.takeIf { !current.focusPending && sensorNs >= current.focusFromNs && current.focus != 0L }
-    val wantsScan = cycle.wantsScan(sensorNs, quiet, turned, lens, held.generation, lockEdges)
+    val wantsScan = cycle.wantsScan(sensorNs, quiet, turned, lens, cycleGeneration, lockEdges)
+    if (cycle.observedChange) {
+      seed?.resetEvidence()
+      lockAim = null
+    }
     if (cycle.verified && held.owner == FocusOwner.PAGE && verifiedGeneration != held.generation &&
       metadata?.afMode == CaptureResult.CONTROL_AF_MODE_AUTO && !metadata.lensMoving) {
       val distance = metadata.focusDiopters
@@ -1115,8 +1147,18 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       snapshot = snapshot.copy(focusPending = true, revision = snapshot.revision + 1)
     }
     if (!wantsScan || focus.resuming) return
-    if (seed != null) {
-      if (seed.settled || focusElapsed() - seed.requestedAtMs >= STARTUP_SEED_SETTLE_MS) handoffTextSeed("steady scan")
+    startupFocus?.let { activeSeed ->
+      if (activeSeed.clearing) return
+      if (activeSeed.verified && matchesSeed && BlurWatch.sharp(edges)) {
+        val why = cycle.started()
+        activeSeed.lockGeneration++
+        focusSeedKey()?.let { key -> activeSeed.session.rememberFocusSeed(key, activeSeed.distance) }
+        log("text verified manual lock diopters=${activeSeed.distance} reason=$why elapsed=${focusElapsed()}ms")
+        updateAutofocus(clearFocusPending = true)
+      } else if (activeSeed.evidence.rejected ||
+        (!matchesSeed && focusElapsed() - activeSeed.requestedAtMs >= STARTUP_SEED_SETTLE_MS)) {
+        handoffTextSeed("manual focus not verified")
+      }
       return
     }
     if (latestFocusMode == CaptureResult.CONTROL_AF_MODE_AUTO) lockText(cycle)
@@ -1152,8 +1194,10 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     val key = focusSeedKey() ?: return
     seedTried = true
     val remembered = session.focusSeed(key)
-    val distance = startupFocusDistance(camera2, remembered ?: INITIAL_TEXT_FOCUS_SEED) ?: return
-    val seed = TextStartupFocus(camera, session, distance, focusElapsed())
+    val defaultDiopters = initialFocusDistanceCm?.takeIf { it.isFinite() && it > 0.0 }
+      ?.let { (100.0 / it).toFloat() } ?: INITIAL_TEXT_FOCUS_SEED
+    val distance = startupFocusDistance(camera2, remembered ?: defaultDiopters) ?: return
+    val seed = TextStartupFocus(camera, session, distance, focusElapsed(), STARTUP_SEED_TOLERANCE)
     startupFocus = seed
     log("text startup focus seed requested diopters=$distance zoom=${key.zoom} source=${if (remembered == null) "default" else "session"}")
     try {
@@ -1176,6 +1220,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     if (seed.clearing) return
     seed.clearing = true
     log("text startup focus handoff reason=$reason settled=${seed.settled} elapsed=${focusElapsed()}ms")
+    updateAutofocus()
     mainHandler.postAtTime({ failTextSeed(seed) }, seed, SystemClock.uptimeMillis() + STARTUP_SEED_CLEAR_MS)
     try {
       val cleared = seed.camera.control.enableSingleShotFocus()
@@ -1276,6 +1321,10 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     val range = bound.cameraInfo?.zoomState?.value
     val ratio = (zoom ?: 1.0).toFloat().let { if (range != null) it.coerceIn(range.minZoomRatio, range.maxZoomRatio) else it }
     if (zoomMetadata == null) zoomMetadata = readZoomMetadata(bound)
+    if (zoomRequests.submitted == null && range != null && abs(range.zoomRatio - ratio) <= ratio * ZOOM_TOLERANCE) {
+      if (zoomRequests.alreadyAt(ratio)) onZoomChanged()
+      return
+    }
     val request = zoomRequests.request(ratio) ?: return
     zoomWatch.set(request)
     zoomRequestedNs = SystemClock.elapsedRealtimeNanos()
@@ -1431,13 +1480,16 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
    * focus; at close range it reports focus it has not reached, which the print's edge width tells, so a read counts
    * only when sharp ([TextShot.readable]). Each new focus gets a new number, so its frames are ranked and read apart.
    */
-  private fun updateAutofocus() {
+  private fun updateAutofocus(clearFocusPending: Boolean = false) {
     if (disposed) return
     val held = focus.snapshot
+    val seed = startupFocus?.takeUnless { it.clearing }
+    val manualHeld = seed?.locked == true
     val state = when {
       controller == null -> AutofocusState.INACTIVE
       held.owner != null && held.locked == null -> AutofocusState.SCAN
       held.owner != null && held.locked == true -> AutofocusState.LOCKED
+      manualHeld -> AutofocusState.LOCKED
       else -> when (cameraAfState) {
         CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN, CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN -> AutofocusState.SCAN
         CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED -> AutofocusState.FOCUSED
@@ -1450,14 +1502,18 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     val holder: Any? = when {
       controller == null -> null
       held.owner != null && held.locked == true -> held.generation
+      manualHeld -> seed to seed.lockGeneration
       !singleShotOnly && held.owner == null && textCycle == null && state == AutofocusState.FOCUSED -> ContinuousFocus
       else -> null
     }
+    var next = snapshot
     if (holder != focusHolder) {
       focusHolder = holder
-      snapshot = snapshot.copy(focus = if (holder == null) 0L else ++focusCount, focusFromNs = latestCaptureNs + 1)
+      next = next.copy(focus = if (holder == null) 0L else ++focusCount, focusFromNs = latestCaptureNs + 1)
     }
-    if (scanning != snapshot.scanning) snapshot = snapshot.copy(scanning = scanning)
+    if (scanning != next.scanning) next = next.copy(scanning = scanning)
+    if (clearFocusPending && next.focusPending) next = next.copy(focusPending = false)
+    if (next !== snapshot) snapshot = next
     updateStatus()
     if (state == loggedAutofocus) return
     loggedAutofocus = state
@@ -1539,7 +1595,8 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     const val EDGE_LOG_FRAMES = 10
     /** How long a running focus cycle waits for motion samples before leaving focus to continuous autofocus. */
     const val SENSOR_GRACE_NS = 1_000_000_000L
-    const val INITIAL_TEXT_FOCUS_SEED = 5.0f
+    const val INITIAL_TEXT_FOCUS_SEED = 10.0f
+    const val STARTUP_SEED_TOLERANCE = .35f
     const val STARTUP_SEED_SETTLE_MS = 500L
     const val STARTUP_SEED_CLEAR_MS = 1_000L
     /** A capture result's zoom within this fraction of a request's ratio shows it, past the crop region's rounding. */
@@ -1554,11 +1611,21 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
 }
 
 private class TextStartupFocus(val camera: BoundCamera, val session: HybridTextSession, val distance: Float,
-  val requestedAtMs: Long,
+  val requestedAtMs: Long, private val tolerance: Float,
 ) {
   var settled = false
   var clearing = false
+  var lockGeneration = 0L
+  val locked: Boolean get() = lockGeneration > 0L
   var afterClear: (() -> Unit)? = null
+  val evidence = ManualFocusEvidence()
+  val verified: Boolean get() = evidence.verified
+
+  fun matches(frame: CameraFrameState?): Boolean =
+    frame?.afMode == CaptureResult.CONTROL_AF_MODE_OFF && !frame.lensMoving &&
+      frame.focusDiopters?.let { abs(it - distance) <= tolerance } == true
+
+  fun resetEvidence() = evidence.reset()
 }
 
 /**
