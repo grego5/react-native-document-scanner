@@ -26,14 +26,15 @@ export interface TextSessionObservation {
 export interface TextSession extends HybridObject<{ ios: 'swift'; android: 'kotlin' }> {
   /**
    * Captures with the attached camera and resolves with the snapshot holding the capture. The timeout is in
-   * milliseconds and defaults to 2000. A camera that stops while a capture waits uses its retained frames.
+   * milliseconds and defaults to 2000. When `includeCharacters` is true, each word includes its per-character boxes
+   * and confidences. A camera that stops while a capture waits uses its retained frames.
    * Fails with `camera/unavailable` without a running camera or when stopped without a retained frame.
    * Fails with `capture/not-ready` when the deadline passes without a frame, `capture/failed` when the frame
    * cannot be read or encoded, and `processor/disposed` once closed.
    * See `.agents/skills/docs/references/android/text-camera.md#capture-selection` and
    * `.agents/skills/docs/references/ios/camera.md#text-camera` for platform selection rules.
    */
-  captureResult(timeout?: number): Promise<TextSessionSnapshot | ScannerFailure>
+  captureResult(timeout?: number, includeCharacters?: boolean): Promise<TextSessionSnapshot | ScannerFailure>
   /** Drops the capture, for a retake. */
   clearCapture(): void
   getSnapshot(): TextSessionSnapshot

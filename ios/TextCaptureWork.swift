@@ -6,12 +6,15 @@ import Foundation
 /// failure's code, once, and `settled` follows it. Immutable, so it passes from main to the video queue.
 final class PendingTextCapture: Sendable {
   let deadline: Double
+  let includeCharacters: Bool
   private let done: @Sendable (TextCapture?, ScannerErrorCode?) -> Void
   private let settled: @Sendable () -> Void
 
-  init(deadline: Double, done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void,
+  init(deadline: Double, includeCharacters: Bool = false,
+       done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void,
        settled: @escaping @Sendable () -> Void) {
     self.deadline = deadline
+    self.includeCharacters = includeCharacters
     self.done = done
     self.settled = settled
   }
@@ -49,12 +52,16 @@ final class TextCaptureWork: @unchecked Sendable {
   private var revision: Int?
   private var nextFrame = 0
   private var captures: [PendingTextCapture] = []
-  /// What each kept frame read, while captures wait: its words, or nil when the recognizer failed on it.
-  private var reads: [Int: [TextWord]?] = [:]
+  /// What each kept frame read, while captures wait: its words and whether characters were extracted, or nil when failed.
+  private var reads: [Int: (words: [TextWord], hasCharacters: Bool)?] = [:]
   /// Reads `crop`; replaced in tests.
-  var recognize: (LumaCrop) throws -> [TextWord] = { crop in
+  var recognize: ((LumaCrop) throws -> [TextWord])?
+  /// Reads `crop` with optional per-character boxes; replaced in tests.
+  var recognizeCapture: (LumaCrop, Bool) throws -> [TextWord] = { crop, includeCharacters in
     guard let image = greyImage(crop) else { throw TextReadError() }
-    return textWords(try readTextLines(image), width: Double(crop.width), height: Double(crop.height))
+    return textWords(try readTextLines(image, includeCharacters: includeCharacters),
+                     width: Double(crop.width), height: Double(crop.height),
+                     includeCharacters: includeCharacters)
   }
   /// Encodes `crop` as the capture's URI; replaced in tests.
   var encode: (LumaCrop) -> String? = { crop in greyImage(crop).flatMap { jpegDataURI($0) } }
@@ -107,7 +114,8 @@ final class TextCaptureWork: @unchecked Sendable {
       failAll(.cameraUnavailable)
       return
     }
-    guard let words = wordsOf(frame) else {
+    let needCharacters = captures.contains { $0.includeCharacters }
+    guard let words = wordsOf(frame, includeCharacters: needCharacters) else {
       failAll(.captureFailed)
       return
     }
@@ -128,9 +136,14 @@ final class TextCaptureWork: @unchecked Sendable {
 
   private func serve(now: Double) {
     guard !captures.isEmpty else { return }
-    // The sharpest frame not read yet; each found without text leaves the next sharpest for the next try.
-    if let frame = ring.frames.filter({ reads[$0.id] == nil }).max(by: { $0.sharpness < $1.sharpness }),
-       let words = wordsOf(frame), !words.isEmpty {
+    let needCharacters = captures.contains { $0.includeCharacters }
+    // The sharpest frame not read yet (or not yet read with characters); each found without text leaves the next sharpest.
+    if let frame = ring.frames.filter({
+      guard let entry = reads[$0.id] else { return true }
+      guard let read = entry else { return false }
+      return needCharacters && !read.hasCharacters
+    }).max(by: { $0.sharpness < $1.sharpness }),
+       let words = wordsOf(frame, includeCharacters: needCharacters), !words.isEmpty {
       deliver(frame, words)
       return
     }
@@ -140,7 +153,8 @@ final class TextCaptureWork: @unchecked Sendable {
       fail(expired, .captureNotReady)
       return
     }
-    guard let words = wordsOf(frame) else {
+    let expiredNeedCharacters = expired.contains { $0.includeCharacters }
+    guard let words = wordsOf(frame, includeCharacters: expiredNeedCharacters) else {
       fail(expired, .captureFailed)
       return
     }
@@ -149,10 +163,13 @@ final class TextCaptureWork: @unchecked Sendable {
   }
 
   /// `frame`'s words, read once while captures wait; nil when the recognizer failed on it.
-  private func wordsOf(_ frame: KeptTextFrame) -> [TextWord]? {
-    if let read = reads[frame.id] { return read }
-    let words = try? recognize(frame.crop)
-    reads[frame.id] = .some(words)
+  private func wordsOf(_ frame: KeptTextFrame, includeCharacters: Bool) -> [TextWord]? {
+    if let cached = reads[frame.id] {
+      guard let read = cached else { return nil }
+      if !includeCharacters || read.hasCharacters { return read.words }
+    }
+    let words = try? (recognize?(frame.crop) ?? recognizeCapture(frame.crop, includeCharacters))
+    reads[frame.id] = .some(words.map { ($0, includeCharacters) })
     return words
   }
 
@@ -165,9 +182,32 @@ final class TextCaptureWork: @unchecked Sendable {
       waiting.forEach { $0.fail(.captureFailed) }
       return
     }
-    let capture = TextCapture(uri: uri, width: Double(frame.crop.width), height: Double(frame.crop.height),
-                              region: frame.region, words: words)
-    waiting.forEach { $0.resolve(capture) }
+    var withoutCharacters: TextCapture?
+    var withCharacters: TextCapture?
+    let hasCharacters = words.contains { $0.characters != nil }
+    for pending in waiting {
+      let capture: TextCapture
+      if pending.includeCharacters {
+        if let existing = withCharacters {
+          capture = existing
+        } else {
+          capture = TextCapture(uri: uri, width: Double(frame.crop.width), height: Double(frame.crop.height),
+                                region: frame.region, words: words)
+          withCharacters = capture
+        }
+      } else if let existing = withoutCharacters {
+        capture = existing
+      } else {
+        let stripped = hasCharacters
+          ? words.map { TextWord(text: $0.text, bounds: $0.bounds, corners: $0.corners, line: $0.line,
+                                 confidence: $0.confidence, characters: nil) }
+          : words
+        capture = TextCapture(uri: uri, width: Double(frame.crop.width), height: Double(frame.crop.height),
+                              region: frame.region, words: stripped)
+        withoutCharacters = capture
+      }
+      pending.resolve(capture)
+    }
   }
 
   private func fail(_ expired: [PendingTextCapture], _ code: ScannerErrorCode) {

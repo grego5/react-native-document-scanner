@@ -150,6 +150,47 @@ class TextFramesTest {
     // The upright box spans the turned corners.
     assertEquals(0.18, one.bounds.x, 1e-6)
     assertEquals(0.12, one.bounds.width, 1e-6)
+    assertNull(one.characters)
+  }
+
+  @Test fun captureWordsIncludesCharactersWhenRequested() {
+    val wordCorners = floatArrayOf(10f, 10f, 50f, 10f, 50f, 30f, 10f, 30f)
+    val charB = RecognizedCharacter("B", 30f, 50f, 0.8f, floatArrayOf(30f, 10f, 50f, 10f, 50f, 30f, 30f, 30f))
+    val charA = RecognizedCharacter("A", 10f, 30f, 0.9f, floatArrayOf(10f, 10f, 30f, 10f, 30f, 30f, 10f, 30f))
+    val line = RecognizedLine(
+      words = listOf(
+        // Characters intentionally out of order to verify reading-order sort.
+        RecognizedWord("AB", 10f, 50f, wordCorners, listOf(charB, charA)),
+        // No explicit symbols -> falls back to subdividing the word quad.
+        RecognizedWord("CD", 60f, 100f, floatArrayOf(60f, 10f, 100f, 10f, 100f, 30f, 60f, 30f)),
+      ),
+      top = 10f,
+      bottom = 30f,
+      confidence = 0.75f,
+      corners = floatArrayOf(10f, 10f, 100f, 10f, 100f, 30f, 10f, 30f),
+    )
+
+    val withoutChars = captureWords(listOf(line), 100f, 100f, includeCharacters = false)
+    assertEquals(2, withoutChars.size)
+    assertNull(withoutChars[0].characters)
+    assertNull(withoutChars[1].characters)
+
+    val withChars = captureWords(listOf(line), 100f, 100f, includeCharacters = true)
+    val abChars = withChars[0].characters!!
+    assertEquals(listOf("A", "B"), abChars.map { it.text })
+    assertEquals(0.1, abChars[0].bounds.x, 1e-6)
+    assertEquals(0.2, abChars[0].bounds.width, 1e-6)
+    assertEquals(0.9, abChars[0].confidence, 1e-6)
+    assertEquals(0.3, abChars[1].bounds.x, 1e-6)
+    assertEquals(0.8, abChars[1].confidence, 1e-6)
+
+    val cdChars = withChars[1].characters!!
+    assertEquals(listOf("C", "D"), cdChars.map { it.text })
+    assertEquals(0.6, cdChars[0].bounds.x, 1e-6)
+    assertEquals(0.2, cdChars[0].bounds.width, 1e-6)
+    assertEquals(0.8, cdChars[1].bounds.x, 1e-6)
+    assertEquals(0.2, cdChars[1].bounds.width, 1e-6)
+    assertEquals(0.75, cdChars[0].confidence, 1e-6)
   }
 
   @Test fun printScoresSharperThanTheSameEdgesSmeared() {

@@ -125,11 +125,18 @@ open class HybridTextSessionSpec_cxx {
 
   // Methods
   @inline(__always)
-  public final func captureResult(timeout: bridge.std__optional_double_) -> bridge.Result_std__shared_ptr_Promise_std__variant_ScannerFailure__TextSessionSnapshot____ {
+  public final func captureResult(timeout: bridge.std__optional_double_, includeCharacters: bridge.std__optional_bool_) -> bridge.Result_std__shared_ptr_Promise_std__variant_ScannerFailure__TextSessionSnapshot____ {
     do {
       let __result = try self.__implementation.captureResult(timeout: { () -> Double? in
         if bridge.has_value_std__optional_double_(timeout) {
           let __unwrapped = bridge.get_std__optional_double_(timeout)
+          return __unwrapped
+        } else {
+          return nil
+        }
+      }(), includeCharacters: { () -> Bool? in
+        if bridge.has_value_std__optional_bool_(includeCharacters) {
+          let __unwrapped = bridge.get_std__optional_bool_(includeCharacters)
           return __unwrapped
         } else {
           return nil

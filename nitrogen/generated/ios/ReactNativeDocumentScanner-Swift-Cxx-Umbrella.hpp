@@ -106,6 +106,8 @@ namespace margelo::nitro::documentscanner { struct SessionPdfOptions; }
 namespace margelo::nitro::documentscanner { struct TakePhotoOptions; }
 // Forward declaration of `TextCapture` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextCapture; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
 // Forward declaration of `TextGuideColors` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextGuideColors; }
 // Forward declaration of `TextGuideFontWeight` to properly resolve imports.
@@ -187,6 +189,7 @@ namespace margelo::nitro::documentscanner { enum class TorchMode; }
 #include "SessionPdfOptions.hpp"
 #include "TakePhotoOptions.hpp"
 #include "TextCapture.hpp"
+#include "TextCharacter.hpp"
 #include "TextGuide.hpp"
 #include "TextGuideColors.hpp"
 #include "TextGuideFontWeight.hpp"

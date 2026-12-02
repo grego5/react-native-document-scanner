@@ -227,7 +227,12 @@ internal data class TextLockAim(val x: Double, val y: Double, val size: Double)
  * word has its corners, turned with the text, and the upright box around them, as fractions of the image; a word the
  * recognizer gave no corners spans its line's height upright.
  */
-internal fun captureWords(lines: List<RecognizedLine>, width: Float, height: Float): Array<TextWord> {
+internal fun captureWords(
+  lines: List<RecognizedLine>,
+  width: Float,
+  height: Float,
+  includeCharacters: Boolean = false,
+): Array<TextWord> {
   if (width <= 0f || height <= 0f) return emptyArray()
   fun upright(left: Float, top: Float, right: Float, bottom: Float) = floatArrayOf(left, top, right, top, right, bottom, left, bottom)
   fun lineQuad(line: RecognizedLine) = line.corners
@@ -240,18 +245,45 @@ internal fun captureWords(lines: List<RecognizedLine>, width: Float, height: Flo
   val alongY = kotlin.math.sin(angle)
   fun along(q: FloatArray) = centre(q).let { (x, y) -> x * alongX + y * alongY }
   fun across(q: FloatArray) = centre(q).let { (x, y) -> -x * alongY + y * alongX }
+  fun quadBoundsAndCorners(q: FloatArray): Pair<TextRegion, DocumentCorners> {
+    val xs = floatArrayOf(q[0], q[2], q[4], q[6])
+    val ys = floatArrayOf(q[1], q[3], q[5], q[7])
+    fun point(i: Int) = DocumentPoint((q[2 * i] / width).toDouble(), (q[2 * i + 1] / height).toDouble())
+    val bounds = TextRegion(
+      (xs.min() / width).toDouble(),
+      (ys.min() / height).toDouble(),
+      ((xs.max() - xs.min()) / width).toDouble(),
+      ((ys.max() - ys.min()) / height).toDouble(),
+    )
+    return bounds to DocumentCorners(point(0), point(1), point(2), point(3))
+  }
   return lines.sortedBy { across(lineQuad(it)) }.flatMapIndexed { index, line ->
     line.words.filter { it.text.isNotBlank() }
       .map { word -> word to (word.corners ?: upright(word.left, line.top, word.right, line.bottom)) }
       .sortedBy { (_, q) -> along(q) }
       .map { (word, q) ->
-        val xs = floatArrayOf(q[0], q[2], q[4], q[6])
-        val ys = floatArrayOf(q[1], q[3], q[5], q[7])
-        fun point(i: Int) = DocumentPoint((q[2 * i] / width).toDouble(), (q[2 * i + 1] / height).toDouble())
-        TextWord(word.text,
-          TextRegion((xs.min() / width).toDouble(), (ys.min() / height).toDouble(),
-            ((xs.max() - xs.min()) / width).toDouble(), ((ys.max() - ys.min()) / height).toDouble()),
-          DocumentCorners(point(0), point(1), point(2), point(3)), index.toDouble(), line.confidence.toDouble())
+        val (bounds, corners) = quadBoundsAndCorners(q)
+        val characters = if (!includeCharacters) {
+          null
+        } else if (word.characters.isNotEmpty()) {
+          word.characters
+            .filter { it.text.isNotEmpty() }
+            .map { ch -> ch to (ch.corners ?: upright(ch.left, line.top, ch.right, line.bottom)) }
+            .sortedBy { (_, cq) -> along(cq) }
+            .map { (ch, cq) ->
+              val (cBounds, cCorners) = quadBoundsAndCorners(cq)
+              TextCharacter(ch.text, cBounds, cCorners, ch.confidence.toDouble())
+            }
+            .toTypedArray()
+        } else {
+          val len = word.text.length
+          Array(len) { i ->
+            val cq = subdivideQuad(q, i.toFloat() / len, (i + 1).toFloat() / len)
+            val (cBounds, cCorners) = quadBoundsAndCorners(cq)
+            TextCharacter(word.text.substring(i, i + 1), cBounds, cCorners, line.confidence.toDouble())
+          }
+        }
+        TextWord(word.text, bounds, corners, index.toDouble(), line.confidence.toDouble(), characters)
       }
   }.toTypedArray()
 }

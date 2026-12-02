@@ -29,10 +29,11 @@ final class TextCaptureTests: XCTestCase {
                   crop: LumaCrop(width: 4, height: 2, bytes: [UInt8](repeating: UInt8(id), count: 8)))
   }
 
-  private func word(_ text: String) -> TextWord {
+  private func word(_ text: String, characters: [TextCharacter]? = nil) -> TextWord {
     let p = DocumentPoint(x: 0, y: 0)
     return TextWord(text: text, bounds: TextRegion(x: 0, y: 0, width: 0, height: 0),
-                    corners: DocumentCorners(topLeft: p, topRight: p, bottomRight: p, bottomLeft: p), line: 0, confidence: 1)
+                    corners: DocumentCorners(topLeft: p, topRight: p, bottomRight: p, bottomLeft: p),
+                    line: 0, confidence: 1, characters: characters)
   }
 
   private func target(_ revision: Int = 0) -> TextFrameTarget {
@@ -228,20 +229,46 @@ final class TextCaptureTests: XCTestCase {
   private final class FakeCamera: TextSessionCamera {
     var done: (@Sendable (TextCapture?, ScannerErrorCode?) -> Void)?
     var timeout: Int?
+    var includeCharacters: Bool?
     var session: HybridTextSession?
 
-    func capture(for session: HybridTextSession, timeout: Int, done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void) {
+    func capture(for session: HybridTextSession, timeout: Int, includeCharacters: Bool,
+                 done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void) {
       self.session = session
       self.timeout = timeout
+      self.includeCharacters = includeCharacters
       self.done = done
     }
+  }
+
+  func testTextWordsIncludeCharactersWhenRequested() {
+    let lineCorners = [CGPoint(x: 10, y: 10), CGPoint(x: 100, y: 10), CGPoint(x: 100, y: 30), CGPoint(x: 10, y: 30)]
+    let abCorners = [CGPoint(x: 10, y: 10), CGPoint(x: 50, y: 10), CGPoint(x: 50, y: 30), CGPoint(x: 10, y: 30)]
+    let cdCorners = [CGPoint(x: 60, y: 10), CGPoint(x: 100, y: 10), CGPoint(x: 100, y: 30), CGPoint(x: 60, y: 30)]
+    let charA = ReadTextCharacter(text: "A", corners: [CGPoint(x: 10, y: 10), CGPoint(x: 30, y: 10), CGPoint(x: 30, y: 30), CGPoint(x: 10, y: 30)], confidence: 0.9)
+    let charB = ReadTextCharacter(text: "B", corners: [CGPoint(x: 30, y: 10), CGPoint(x: 50, y: 10), CGPoint(x: 50, y: 30), CGPoint(x: 30, y: 30)], confidence: 0.8)
+    let line = ReadTextLine(corners: lineCorners, confidence: 0.75, words: [
+      ("AB", abCorners, [charB, charA]),
+      ("CD", cdCorners, []),
+    ])
+    let withoutChars = textWords([line], width: 100, height: 100, includeCharacters: false)
+    XCTAssertNil(withoutChars[0].characters)
+    XCTAssertNil(withoutChars[1].characters)
+
+    let withChars = textWords([line], width: 100, height: 100, includeCharacters: true)
+    XCTAssertEqual(withChars[0].characters?.map(\.text), ["A", "B"])
+    XCTAssertEqual(withChars[0].characters?[0].bounds.x ?? -1, 0.1, accuracy: 1e-6)
+    XCTAssertEqual(withChars[0].characters?[0].confidence ?? -1, 0.9, accuracy: 1e-6)
+    XCTAssertEqual(withChars[1].characters?.map(\.text), ["C", "D"])
+    XCTAssertEqual(withChars[1].characters?[0].bounds.x ?? -1, 0.6, accuracy: 1e-6)
+    XCTAssertEqual(withChars[1].characters?[1].bounds.x ?? -1, 0.8, accuracy: 1e-6)
   }
 
   func testSessionPublishesTheCaptureAndClosesWaiting() throws {
     let session = HybridTextSession()
     let camera = FakeCamera()
     var unattached: Variant_ScannerFailure_TextSessionSnapshot?
-    _ = try session.captureResult(timeout: nil).then { unattached = $0 }
+    _ = try session.captureResult(timeout: nil, includeCharacters: nil).then { unattached = $0 }
     waitUntil("unattached") { unattached != nil }
     guard case .first(let failure) = unattached else { return XCTFail() }
     XCTAssertEqual(failure.code, .cameraUnavailable)
@@ -251,8 +278,9 @@ final class TextCaptureTests: XCTestCase {
     var published: [TextSessionSnapshot] = []
     _ = try session.observeResult { published.append($0) }
     var result: Variant_ScannerFailure_TextSessionSnapshot?
-    _ = try session.captureResult(timeout: 500).then { result = $0 }
+    _ = try session.captureResult(timeout: 500, includeCharacters: true).then { result = $0 }
     XCTAssertEqual(camera.timeout, 500)
+    XCTAssertEqual(camera.includeCharacters, true)
     XCTAssertTrue(camera.session === session)
     camera.done?(TextCapture(uri: "data:x", width: 4, height: 2, region: region, words: [word("hi")]), nil)
     waitUntil("capture") { result != nil }
@@ -264,7 +292,7 @@ final class TextCaptureTests: XCTestCase {
     XCTAssertNil(try session.getSnapshot().capture)
 
     var closedResult: Variant_ScannerFailure_TextSessionSnapshot?
-    _ = try session.captureResult(timeout: nil).then { closedResult = $0 }
+    _ = try session.captureResult(timeout: nil, includeCharacters: nil).then { closedResult = $0 }
     _ = try session.closeResult()
     waitUntil("close") { closedResult != nil }
     guard case .first(let disposed) = closedResult else { return XCTFail() }

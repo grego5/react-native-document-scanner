@@ -242,8 +242,12 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
 
   /** A capture waiting for a read frame until [deadline], in uptime milliseconds; [done] takes the capture or the failure, once,
    * and [settled] follows it. */
-  private class PendingCapture(val deadline: Long, private val done: (TextCapture?, ScannerErrorCode?) -> Unit,
-    private val settled: () -> Unit) {
+  private class PendingCapture(
+    val deadline: Long,
+    val includeCharacters: Boolean,
+    private val done: (TextCapture?, ScannerErrorCode?) -> Unit,
+    private val settled: () -> Unit,
+  ) {
     fun resolve(capture: TextCapture) {
       done(capture, null)
       settled()
@@ -257,8 +261,13 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
 
   /** What this view does for its session. */
   private val sessionCamera = object : HybridTextSession.Camera {
-    override fun capture(session: HybridTextSession, timeout: Long, done: (TextCapture?, ScannerErrorCode?) -> Unit) {
-      mainHandler.post { startCapture(session, timeout, done) }
+    override fun capture(
+      session: HybridTextSession,
+      timeout: Long,
+      includeCharacters: Boolean,
+      done: (TextCapture?, ScannerErrorCode?) -> Unit,
+    ) {
+      mainHandler.post { startCapture(session, timeout, includeCharacters, done) }
     }
   }
   /** A read frame: [crop] of [region], exposed at [sensorNs] in [focus], 0 for none, the [lines] recognized in it, and
@@ -368,13 +377,18 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
   }
 
   /** Main thread: [session]'s capture, by the workflow of [serveCaptures]. */
-  private fun startCapture(session: HybridTextSession, timeout: Long, done: (TextCapture?, ScannerErrorCode?) -> Unit) {
+  private fun startCapture(
+    session: HybridTextSession,
+    timeout: Long,
+    includeCharacters: Boolean,
+    done: (TextCapture?, ScannerErrorCode?) -> Unit,
+  ) {
     // A session this view no longer shows, as after a swap the press crossed on its way here, is refused.
     if (controller == null || disposed || interrupted || attachedSession !== session) {
       done(null, ScannerErrorCode.CAMERA_UNAVAILABLE)
       return
     }
-    val pending = PendingCapture(SystemClock.uptimeMillis() + timeout, done) {
+    val pending = PendingCapture(SystemClock.uptimeMillis() + timeout, includeCharacters, done) {
       mainHandler.post { capturesWaiting--; updateStatus() }
     }
     val queued = runCatching { executor.execute { captures += pending; serveCurrentCaptures() } }.isSuccess
@@ -910,9 +924,20 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       waiting.forEach { it.fail(ScannerErrorCode.CAPTURE_FAILED) }
       return
     }
-    val capture = TextCapture(uri, crop.width.toDouble(), crop.height.toDouble(), result.region,
-      captureWords(result.lines, crop.width.toFloat(), crop.height.toFloat()))
-    waiting.forEach { it.resolve(capture) }
+    var withoutCharacters: TextCapture? = null
+    var withCharacters: TextCapture? = null
+    waiting.forEach { pending ->
+      val capture = if (pending.includeCharacters) {
+        withCharacters ?: TextCapture(uri, crop.width.toDouble(), crop.height.toDouble(), result.region,
+          captureWords(result.lines, crop.width.toFloat(), crop.height.toFloat(), includeCharacters = true))
+          .also { withCharacters = it }
+      } else {
+        withoutCharacters ?: TextCapture(uri, crop.width.toDouble(), crop.height.toDouble(), result.region,
+          captureWords(result.lines, crop.width.toFloat(), crop.height.toFloat(), includeCharacters = false))
+          .also { withoutCharacters = it }
+      }
+      pending.resolve(capture)
+    }
   }
 
   /** Analysis thread: no capture waits, so the next press looks first again. */
@@ -969,7 +994,14 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       val bounds = line.boundingBox ?: return@mapNotNull null
       // Corner points follow the text's slant, where the bounding boxes only frame it upright.
       val words = line.elements.mapNotNull { element ->
-        element.boundingBox?.let { RecognizedWord(element.text, it.left.toFloat(), it.right.toFloat(), quad(element.cornerPoints)) }
+        element.boundingBox?.let { elementBounds ->
+          val chars = element.symbols.mapNotNull { symbol ->
+            symbol.boundingBox?.let { sb ->
+              RecognizedCharacter(symbol.text, sb.left.toFloat(), sb.right.toFloat(), symbol.confidence, quad(symbol.cornerPoints))
+            }
+          }
+          RecognizedWord(element.text, elementBounds.left.toFloat(), elementBounds.right.toFloat(), quad(element.cornerPoints), chars)
+        }
       }.ifEmpty { listOf(RecognizedWord(line.text, bounds.left.toFloat(), bounds.right.toFloat(), quad(line.cornerPoints))) }
       RecognizedLine(words, bounds.top.toFloat(), bounds.bottom.toFloat(), line.confidence, quad(line.cornerPoints))
     }

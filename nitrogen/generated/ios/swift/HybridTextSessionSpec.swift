@@ -13,7 +13,7 @@ public protocol HybridTextSessionSpec_protocol: HybridObject {
   
 
   // Methods
-  func captureResult(timeout: Double?) throws -> Promise<Variant_ScannerFailure_TextSessionSnapshot>
+  func captureResult(timeout: Double?, includeCharacters: Bool?) throws -> Promise<Variant_ScannerFailure_TextSessionSnapshot>
   func clearCapture() throws -> Void
   func getSnapshot() throws -> TextSessionSnapshot
   func observeResult(onChange: @escaping (_ snapshot: TextSessionSnapshot) -> Void) throws -> Variant_TextSessionObservation_ScannerFailure

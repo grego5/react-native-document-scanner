@@ -32,6 +32,8 @@
 #include "JDocumentCorners.hpp"
 #include "DocumentPoint.hpp"
 #include "JDocumentPoint.hpp"
+#include "TextCharacter.hpp"
+#include "JTextCharacter.hpp"
 
 namespace margelo::nitro::documentscanner {
 

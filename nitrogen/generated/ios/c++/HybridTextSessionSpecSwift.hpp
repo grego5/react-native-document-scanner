@@ -30,6 +30,8 @@ namespace margelo::nitro::documentscanner { struct TextWord; }
 namespace margelo::nitro::documentscanner { struct DocumentCorners; }
 // Forward declaration of `DocumentPoint` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct DocumentPoint; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
 // Forward declaration of `TextSessionObservation` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
 
@@ -47,6 +49,7 @@ namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
 #include <vector>
 #include "DocumentCorners.hpp"
 #include "DocumentPoint.hpp"
+#include "TextCharacter.hpp"
 #include "TextSessionObservation.hpp"
 #include <functional>
 
@@ -100,8 +103,8 @@ namespace margelo::nitro::documentscanner {
 
   public:
     // Methods
-    inline std::shared_ptr<Promise<std::variant<ScannerFailure, TextSessionSnapshot>>> captureResult(std::optional<double> timeout) override {
-      auto __result = _swiftPart.captureResult(timeout);
+    inline std::shared_ptr<Promise<std::variant<ScannerFailure, TextSessionSnapshot>>> captureResult(std::optional<double> timeout, std::optional<bool> includeCharacters) override {
+      auto __result = _swiftPart.captureResult(timeout, includeCharacters);
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

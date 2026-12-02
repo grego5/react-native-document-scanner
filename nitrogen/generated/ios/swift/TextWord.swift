@@ -18,8 +18,20 @@ public extension TextWord {
   /**
    * Create a new instance of `TextWord`.
    */
-  init(text: String, bounds: TextRegion, corners: DocumentCorners, line: Double, confidence: Double) {
-    self.init(std.string(text), bounds, corners, line, confidence)
+  init(text: String, bounds: TextRegion, corners: DocumentCorners, line: Double, confidence: Double, characters: [TextCharacter]?) {
+    self.init(std.string(text), bounds, corners, line, confidence, { () -> bridge.std__optional_std__vector_TextCharacter__ in
+      if let __unwrappedValue = characters {
+        return bridge.create_std__optional_std__vector_TextCharacter__({ () -> bridge.std__vector_TextCharacter_ in
+          var __vector = bridge.create_std__vector_TextCharacter_(__unwrappedValue.count)
+          for __item in __unwrappedValue {
+            __vector.push_back(__item)
+          }
+          return __vector
+        }())
+      } else {
+        return .init()
+      }
+    }())
   }
 
   @inline(__always)
@@ -45,5 +57,17 @@ public extension TextWord {
   @inline(__always)
   var confidence: Double {
     return self.__confidence
+  }
+  
+  @inline(__always)
+  var characters: [TextCharacter]? {
+    return { () -> [TextCharacter]? in
+      if bridge.has_value_std__optional_std__vector_TextCharacter__(self.__characters) {
+        let __unwrapped = bridge.get_std__optional_std__vector_TextCharacter__(self.__characters)
+        return __unwrapped.map({ __item in __item })
+      } else {
+        return nil
+      }
+    }()
   }
 }

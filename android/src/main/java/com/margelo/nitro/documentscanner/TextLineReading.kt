@@ -3,11 +3,42 @@ package com.margelo.nitro.documentscanner
 import kotlin.math.roundToInt
 
 /**
- * One recognized word: its text and horizontal extent in the upright crop's pixels, and [corners], its box as the
- * recognizer gives it, top left, top right, bottom right, bottom left as x, y pairs, turned with the text; null when
- * the recognizer gives none.
+ * One recognized character inside a word: its text, horizontal extent in the upright crop's pixels, [confidence],
+ * 0 when the recognizer gives none, and [corners], its box turned with the text; null when not given.
  */
-internal data class RecognizedWord(val text: String, val left: Float, val right: Float, val corners: FloatArray? = null)
+internal data class RecognizedCharacter(
+  val text: String,
+  val left: Float,
+  val right: Float,
+  val confidence: Float,
+  val corners: FloatArray? = null,
+)
+
+/**
+ * One recognized word: its text and horizontal extent in the upright crop's pixels, [corners], its box as the
+ * recognizer gives it, top left, top right, bottom right, bottom left as x, y pairs, turned with the text; null when
+ * the recognizer gives none; and its individual [characters] when available.
+ */
+internal data class RecognizedWord(
+  val text: String,
+  val left: Float,
+  val right: Float,
+  val corners: FloatArray? = null,
+  val characters: List<RecognizedCharacter> = emptyList(),
+)
+
+/** Linearly interpolates a sub-quadrilateral from fraction [start] to [end] along [quad]'s top and bottom edges. */
+internal fun subdivideQuad(quad: FloatArray, start: Float, end: Float): FloatArray {
+  val t0 = start.coerceIn(0f, 1f)
+  val t1 = end.coerceIn(t0, 1f)
+  fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+  return floatArrayOf(
+    lerp(quad[0], quad[2], t0), lerp(quad[1], quad[3], t0),
+    lerp(quad[0], quad[2], t1), lerp(quad[1], quad[3], t1),
+    lerp(quad[6], quad[4], t1), lerp(quad[7], quad[5], t1),
+    lerp(quad[6], quad[4], t0), lerp(quad[7], quad[5], t0),
+  )
+}
 
 /**
  * One recognized line in the upright crop's pixels: its words, its vertical extent, [confidence], 0 when the

@@ -1659,6 +1659,7 @@ function fakeTextSession(answer) {
   const delivered = () => (snapshot.capture ? { ...snapshot, capture: { ...snapshot.capture } } : { ...snapshot })
   const native = {
     waits: [],
+    includeCharactersCalls: [],
     unsubscribed: 0,
     publish(change) {
       snapshot = { ...snapshot, ...change, version: snapshot.version + 1 }
@@ -1670,8 +1671,9 @@ function fakeTextSession(answer) {
       return { snapshot: delivered(), unsubscribe: () => { native.unsubscribed++; observers.delete(onChange) } }
     },
     getSnapshot: delivered,
-    async captureResult(timeout) {
+    async captureResult(timeout, includeCharacters) {
       native.waits.push(timeout)
+      native.includeCharactersCalls.push(includeCharacters)
       const next = answer()
       if ('code' in next) return next
       snapshot = { ...snapshot, capture: next, version: snapshot.version + 1 }
@@ -1706,11 +1708,25 @@ test('text session publishes newer snapshots and captures into itself', async ()
   assert.equal(captured, session.getSnapshot())
   assert.deepEqual(captured.capture, next)
   assert.deepEqual(native.waits, [2000, 500])
+  assert.deepEqual(native.includeCharactersCalls, [false, false])
+  // Requesting characters forwards includeCharacters and replaces a same-URI capture that lacked them.
+  const wordBounds = { x: 0, y: 0, width: 0.5, height: 1 }
+  const wordCorners = {
+    topLeft: { x: 0, y: 0 }, topRight: { x: 0.5, y: 0 },
+    bottomRight: { x: 0.5, y: 1 }, bottomLeft: { x: 0, y: 1 },
+  }
+  next = {
+    ...next,
+    words: [{ text: 'A', bounds: wordBounds, corners: wordCorners, line: 0, confidence: 0.9, characters: [{ text: 'A', bounds: wordBounds, corners: wordCorners, confidence: 0.9 }] }],
+  }
+  const withChars = await session.capture({ timeout: 250, includeCharacters: true })
+  assert.deepEqual(native.includeCharactersCalls, [false, false, true])
+  assert.equal(withChars.capture.words[0].characters.length, 1)
   // A status change brings a new copy of the same still; the published capture stays the same object, so a selection
   // over it stays.
   native.publish({ status: 'ready' })
   assert.equal(session.getSnapshot().status, 'ready')
-  assert.equal(session.getSnapshot().capture, captured.capture)
+  assert.equal(session.getSnapshot().capture, withChars.capture)
   session.clearCapture()
   assert.equal('capture' in session.getSnapshot(), false)
   unsubscribe()

@@ -454,20 +454,22 @@ final class HybridTextCameraView: HybridTextCameraViewSpec, TextSessionCamera, @
 
   // MARK: - Captures
 
-  func capture(for session: HybridTextSession, timeout: Int, done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void) {
+  func capture(for session: HybridTextSession, timeout: Int, includeCharacters: Bool,
+               done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return done(nil, .cameraUnavailable) }
-      startCapture(for: session, timeout: timeout, done: done)
+      startCapture(for: session, timeout: timeout, includeCharacters: includeCharacters, done: done)
     }
   }
 
   /// Main: `session`'s capture, by the workflow of `TextCaptureWork`; `timeout` in milliseconds. A session this view no
   /// longer shows, as after a swap the press crossed on its way here, is refused.
-  private func startCapture(for session: HybridTextSession, timeout: Int,
+  private func startCapture(for session: HybridTextSession, timeout: Int, includeCharacters: Bool,
                             done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void) {
     guard running, streaming, !dropped, attachedSession === session else { return done(nil, .cameraUnavailable) }
     let seconds = Double(timeout) / 1_000
-    let pending = PendingTextCapture(deadline: ProcessInfo.processInfo.systemUptime + seconds, done: done) {
+    let pending = PendingTextCapture(deadline: ProcessInfo.processInfo.systemUptime + seconds,
+                                     includeCharacters: includeCharacters, done: done) {
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
         capturesWaiting -= 1

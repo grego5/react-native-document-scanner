@@ -12,9 +12,10 @@ export type { ScannerErrorCode } from './ScannerFailure';
 export { Camera } from './DocumentScanner';
 export { TextCamera, DEFAULT_TEXT_REGION } from './TextCamera';
 export type { TextCameraProps, TextGuide, TextGuideLabelStyle } from './TextCamera';
-export type { TextSession, TextSessionSnapshot } from './TextSession';
+export type { TextCaptureOptions, TextSession, TextSessionSnapshot } from './TextSession';
 export type {
   TextCapture,
+  TextCharacter,
   TextGuideFontWeight,
   TextGuideFrame,
   TextGuideLabelPlacement,

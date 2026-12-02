@@ -13,7 +13,12 @@ class HybridTextSession : HybridTextSessionSpec() {
   internal interface Camera {
     /** Takes a capture for [session] within [timeout] milliseconds, calling [done] once with it, or with the failure's
      * code. Any thread. */
-    fun capture(session: HybridTextSession, timeout: Long, done: (TextCapture?, ScannerErrorCode?) -> Unit)
+    fun capture(
+      session: HybridTextSession,
+      timeout: Long,
+      includeCharacters: Boolean,
+      done: (TextCapture?, ScannerErrorCode?) -> Unit,
+    )
   }
 
   private val lock = Any()
@@ -62,7 +67,7 @@ class HybridTextSession : HybridTextSessionSpec() {
     }
   }
 
-  override fun captureResult(timeout: Double?): Promise<Variant_ScannerFailure_TextSessionSnapshot> {
+  override fun captureResult(timeout: Double?, includeCharacters: Boolean?): Promise<Variant_ScannerFailure_TextSessionSnapshot> {
     val promise = Promise<Variant_ScannerFailure_TextSessionSnapshot>()
     val camera = synchronized(lock) {
       when {
@@ -73,7 +78,7 @@ class HybridTextSession : HybridTextSessionSpec() {
     } ?: return promise
     // Milliseconds.
     val wait = (timeout ?: 2000.0).toLong().coerceIn(0, 30_000)
-    camera.capture(this, wait) { taken, code ->
+    camera.capture(this, wait, includeCharacters == true) { taken, code ->
       var settled: TextSessionSnapshot? = null
       val delivery = synchronized(lock) {
         if (!waiting.remove(promise)) return@capture

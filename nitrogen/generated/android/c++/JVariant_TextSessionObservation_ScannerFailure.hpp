@@ -31,6 +31,8 @@
 #include "JDocumentCorners.hpp"
 #include "DocumentPoint.hpp"
 #include "JDocumentPoint.hpp"
+#include "TextCharacter.hpp"
+#include "JTextCharacter.hpp"
 #include <functional>
 #include "JFunc_void.hpp"
 #include <NitroModules/JNICallable.hpp>

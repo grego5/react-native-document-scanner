@@ -155,9 +155,21 @@ export interface TextCameraProps extends HybridViewProps {
 }
 
 /**
+ * One recognized character of a word: its text, its `corners`, turned with the text's slant, and the upright `bounds`
+ * around them, both as fractions of the capture's image; and the recognizer's confidence for it, 0 when it gives none.
+ */
+export interface TextCharacter {
+  text: string
+  bounds: TextRegion
+  corners: DocumentCorners
+  confidence: number
+}
+
+/**
  * One recognized word of a capture: its text, its `corners`, turned with the text's slant, and the upright `bounds`
  * around them, both as fractions of the capture's image; the line it belongs to, numbered in reading order from 0;
- * and the recognizer's confidence for that line, 0 when it gives none.
+ * the recognizer's confidence for that line, 0 when it gives none; and its individual characters when requested via
+ * `includeCharacters`.
  */
 export interface TextWord {
   text: string
@@ -165,6 +177,7 @@ export interface TextWord {
   corners: DocumentCorners
   line: number
   confidence: number
+  characters?: TextCharacter[]
 }
 
 /**

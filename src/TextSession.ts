@@ -2,6 +2,13 @@ import type { TextCapture, TextScanStatus } from './TextCamera.nitro'
 import type { TextSession as NativeTextSession, TextSessionSnapshot as NativeSnapshot } from './TextSession.nitro'
 import { ScannerError, scannerOperation, scannerValue, unwrapScannerResult } from './ScannerError'
 
+export interface TextCaptureOptions {
+  /** How long the capture may wait for a readable frame, in milliseconds; defaults to 2000. */
+  timeout?: number
+  /** Whether each word includes per-character boxes and confidences; defaults to false. */
+  includeCharacters?: boolean
+}
+
 export interface TextSessionSnapshot {
   readonly version: number
   readonly closed: boolean
@@ -30,10 +37,7 @@ export interface TextSession {
    * `.agents/skills/docs/references/android/text-camera.md#capture-selection` and
    * `.agents/skills/docs/references/ios/camera.md#text-camera`.
    */
-  capture(options?: {
-    /** How long the capture may wait for a readable frame, in milliseconds; defaults to 2000. */
-    timeout?: number
-  }): Promise<TextSessionSnapshot>
+  capture(options?: TextCaptureOptions): Promise<TextSessionSnapshot>
   /** Drops the capture, for a retake. */
   clearCapture(): void
   /** Rejects pending captures with `processor/disposed`, drops the capture and publishes the closed snapshot last. */
@@ -50,7 +54,9 @@ function report(error: unknown): void {
  * capture, and what a selection over it picked, as they were.
  */
 function freeze(snapshot: NativeSnapshot, previous: TextSessionSnapshot | undefined): TextSessionSnapshot {
-  const capture = snapshot.capture !== undefined && previous?.capture?.uri === snapshot.capture.uri
+  const sameCapture = snapshot.capture !== undefined && previous?.capture?.uri === snapshot.capture.uri &&
+    (previous.capture.words[0]?.characters !== undefined) === (snapshot.capture.words[0]?.characters !== undefined)
+  const capture = sameCapture
     ? previous.capture
     : snapshot.capture
   const next: TextSessionSnapshot = {
@@ -106,8 +112,8 @@ class TextSessionStore implements TextSession {
     try { this.unsubscribeNative() } catch (error) { report(error) }
   }
 
-  capture = (options?: { timeout?: number }): Promise<TextSessionSnapshot> =>
-    scannerOperation(() => this.native.captureResult(options?.timeout ?? 2000), 'capture/failed')
+  capture = (options?: TextCaptureOptions): Promise<TextSessionSnapshot> =>
+    scannerOperation(() => this.native.captureResult(options?.timeout ?? 2000, options?.includeCharacters ?? false), 'capture/failed')
       // This capture's own snapshot, which native may have delivered already: a listener may clear it, or a newer
       // snapshot replace it, while it publishes.
       .then((snapshot) => this.accept(snapshot)

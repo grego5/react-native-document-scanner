@@ -5,7 +5,8 @@ import NitroModules
 protocol TextSessionCamera: AnyObject {
   /// Takes a capture for `session` within `timeout` milliseconds, calling `done` once with it, or with the failure's
   /// code. Any thread.
-  func capture(for session: HybridTextSession, timeout: Int, done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void)
+  func capture(for session: HybridTextSession, timeout: Int, includeCharacters: Bool,
+               done: @escaping @Sendable (TextCapture?, ScannerErrorCode?) -> Void)
 }
 
 /// One text scan, apart from any camera view: the capture being picked from and the attached camera's status. It
@@ -54,7 +55,7 @@ final class HybridTextSession: HybridTextSessionSpec, @unchecked Sendable {
     }
   }
 
-  func captureResult(timeout: Double?) throws -> Promise<Variant_ScannerFailure_TextSessionSnapshot> {
+  func captureResult(timeout: Double?, includeCharacters: Bool?) throws -> Promise<Variant_ScannerFailure_TextSessionSnapshot> {
     lock.lock()
     if closed {
       lock.unlock()
@@ -70,7 +71,7 @@ final class HybridTextSession: HybridTextSessionSpec, @unchecked Sendable {
     lock.unlock()
     // Milliseconds.
     let wait = Int(min(max(timeout ?? 2_000, 0), 30_000))
-    camera.capture(for: self, timeout: wait) { [weak self] taken, code in
+    camera.capture(for: self, timeout: wait, includeCharacters: includeCharacters == true) { [weak self] taken, code in
       guard let self else { return }
       self.lock.lock()
       guard let promise = self.waiting.removeValue(forKey: id) else {

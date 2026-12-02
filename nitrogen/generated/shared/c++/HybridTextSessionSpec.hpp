@@ -59,7 +59,7 @@ namespace margelo::nitro::documentscanner {
 
     public:
       // Methods
-      virtual std::shared_ptr<Promise<std::variant<ScannerFailure, TextSessionSnapshot>>> captureResult(std::optional<double> timeout) = 0;
+      virtual std::shared_ptr<Promise<std::variant<ScannerFailure, TextSessionSnapshot>>> captureResult(std::optional<double> timeout, std::optional<bool> includeCharacters) = 0;
       virtual void clearCapture() = 0;
       virtual TextSessionSnapshot getSnapshot() = 0;
       virtual std::variant<TextSessionObservation, ScannerFailure> observeResult(const std::function<void(const TextSessionSnapshot& /* snapshot */)>& onChange) = 0;

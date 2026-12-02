@@ -32,7 +32,7 @@ abstract class HybridTextSessionSpec: HybridObject() {
   // Methods
   @DoNotStrip
   @Keep
-  abstract fun captureResult(timeout: Double?): Promise<Variant_ScannerFailure_TextSessionSnapshot>
+  abstract fun captureResult(timeout: Double?, includeCharacters: Boolean?): Promise<Variant_ScannerFailure_TextSessionSnapshot>
   
   @DoNotStrip
   @Keep

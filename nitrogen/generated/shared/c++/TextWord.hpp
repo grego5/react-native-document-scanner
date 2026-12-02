@@ -32,10 +32,15 @@
 namespace margelo::nitro::documentscanner { struct TextRegion; }
 // Forward declaration of `DocumentCorners` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct DocumentCorners; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
 
 #include <string>
 #include "TextRegion.hpp"
 #include "DocumentCorners.hpp"
+#include "TextCharacter.hpp"
+#include <vector>
+#include <optional>
 
 namespace margelo::nitro::documentscanner {
 
@@ -49,10 +54,11 @@ namespace margelo::nitro::documentscanner {
     DocumentCorners corners     SWIFT_PRIVATE;
     double line     SWIFT_PRIVATE;
     double confidence     SWIFT_PRIVATE;
+    std::optional<std::vector<TextCharacter>> characters     SWIFT_PRIVATE;
 
   public:
     TextWord() = default;
-    explicit TextWord(std::string text, TextRegion bounds, DocumentCorners corners, double line, double confidence): text(text), bounds(bounds), corners(corners), line(line), confidence(confidence) {}
+    explicit TextWord(std::string text, TextRegion bounds, DocumentCorners corners, double line, double confidence, std::optional<std::vector<TextCharacter>> characters): text(text), bounds(bounds), corners(corners), line(line), confidence(confidence), characters(characters) {}
 
   public:
     #if !defined(DOCUMENT_SCANNER_SWIFT_IMPORT)
@@ -74,7 +80,8 @@ namespace margelo::nitro {
         JSIConverter<margelo::nitro::documentscanner::TextRegion>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "bounds"))),
         JSIConverter<margelo::nitro::documentscanner::DocumentCorners>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "corners"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "line"))),
-        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "confidence")))
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "confidence"))),
+        JSIConverter<std::optional<std::vector<margelo::nitro::documentscanner::TextCharacter>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "characters")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::documentscanner::TextWord& arg) {
@@ -84,6 +91,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "corners"), JSIConverter<margelo::nitro::documentscanner::DocumentCorners>::toJSI(runtime, arg.corners));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "line"), JSIConverter<double>::toJSI(runtime, arg.line));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "confidence"), JSIConverter<double>::toJSI(runtime, arg.confidence));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "characters"), JSIConverter<std::optional<std::vector<margelo::nitro::documentscanner::TextCharacter>>>::toJSI(runtime, arg.characters));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -99,6 +107,7 @@ namespace margelo::nitro {
       if (!JSIConverter<margelo::nitro::documentscanner::DocumentCorners>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "corners")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "line")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "confidence")))) return false;
+      if (!JSIConverter<std::optional<std::vector<margelo::nitro::documentscanner::TextCharacter>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "characters")))) return false;
       return true;
     }
   };

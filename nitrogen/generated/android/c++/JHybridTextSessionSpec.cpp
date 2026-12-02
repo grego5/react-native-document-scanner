@@ -25,6 +25,8 @@ namespace margelo::nitro::documentscanner { struct TextWord; }
 namespace margelo::nitro::documentscanner { struct DocumentCorners; }
 // Forward declaration of `DocumentPoint` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct DocumentPoint; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
 // Forward declaration of `TextSessionObservation` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
 
@@ -53,6 +55,8 @@ namespace margelo::nitro::documentscanner { struct TextSessionObservation; }
 #include "JDocumentCorners.hpp"
 #include "DocumentPoint.hpp"
 #include "JDocumentPoint.hpp"
+#include "TextCharacter.hpp"
+#include "JTextCharacter.hpp"
 #include "TextSessionObservation.hpp"
 #include "JVariant_TextSessionObservation_ScannerFailure.hpp"
 #include "JTextSessionObservation.hpp"
@@ -95,9 +99,9 @@ namespace margelo::nitro::documentscanner {
   
 
   // Methods
-  std::shared_ptr<Promise<std::variant<ScannerFailure, TextSessionSnapshot>>> JHybridTextSessionSpec::captureResult(std::optional<double> timeout) {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(jni::alias_ref<jni::JDouble> /* timeout */)>("captureResult");
-    auto __result = method(_javaPart, timeout.has_value() ? jni::JDouble::valueOf(timeout.value()) : nullptr);
+  std::shared_ptr<Promise<std::variant<ScannerFailure, TextSessionSnapshot>>> JHybridTextSessionSpec::captureResult(std::optional<double> timeout, std::optional<bool> includeCharacters) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(jni::alias_ref<jni::JDouble> /* timeout */, jni::alias_ref<jni::JBoolean> /* includeCharacters */)>("captureResult");
+    auto __result = method(_javaPart, timeout.has_value() ? jni::JDouble::valueOf(timeout.value()) : nullptr, includeCharacters.has_value() ? jni::JBoolean::valueOf(includeCharacters.value()) : nullptr);
     return [&]() {
       auto __promise = Promise<std::variant<ScannerFailure, TextSessionSnapshot>>::create();
       __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {

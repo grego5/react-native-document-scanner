@@ -14,9 +14,13 @@
 #include "DocumentPoint.hpp"
 #include "JDocumentCorners.hpp"
 #include "JDocumentPoint.hpp"
+#include "JTextCharacter.hpp"
 #include "JTextRegion.hpp"
+#include "TextCharacter.hpp"
 #include "TextRegion.hpp"
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace margelo::nitro::documentscanner {
 
@@ -47,12 +51,24 @@ namespace margelo::nitro::documentscanner {
       double line = this->getFieldValue(fieldLine);
       static const auto fieldConfidence = clazz->getField<double>("confidence");
       double confidence = this->getFieldValue(fieldConfidence);
+      static const auto fieldCharacters = clazz->getField<jni::JArrayClass<JTextCharacter>>("characters");
+      jni::local_ref<jni::JArrayClass<JTextCharacter>> characters = this->getFieldValue(fieldCharacters);
       return TextWord(
         text->toStdString(),
         bounds->toCpp(),
         corners->toCpp(),
         line,
-        confidence
+        confidence,
+        characters != nullptr ? std::make_optional([&](auto&& __input) {
+          size_t __size = __input->size();
+          std::vector<TextCharacter> __vector;
+          __vector.reserve(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            auto __element = __input->getElement(__i);
+            __vector.push_back(__element->toCpp());
+          }
+          return __vector;
+        }(characters)) : std::nullopt
       );
     }
 
@@ -62,7 +78,7 @@ namespace margelo::nitro::documentscanner {
      */
     [[maybe_unused]]
     static jni::local_ref<JTextWord::javaobject> fromCpp(const TextWord& value) {
-      using JSignature = JTextWord(jni::alias_ref<jni::JString>, jni::alias_ref<JTextRegion>, jni::alias_ref<JDocumentCorners>, double, double);
+      using JSignature = JTextWord(jni::alias_ref<jni::JString>, jni::alias_ref<JTextRegion>, jni::alias_ref<JDocumentCorners>, double, double, jni::alias_ref<jni::JArrayClass<JTextCharacter>>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -71,7 +87,17 @@ namespace margelo::nitro::documentscanner {
         JTextRegion::fromCpp(value.bounds),
         JDocumentCorners::fromCpp(value.corners),
         value.line,
-        value.confidence
+        value.confidence,
+        value.characters.has_value() ? [&](auto&& __input) {
+          size_t __size = __input.size();
+          jni::local_ref<jni::JArrayClass<JTextCharacter>> __array = jni::JArrayClass<JTextCharacter>::newArray(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            const auto& __element = __input[__i];
+            auto __elementJni = JTextCharacter::fromCpp(__element);
+            __array->setElement(__i, *__elementJni);
+          }
+          return __array;
+        }(value.characters.value()) : nullptr
       );
     }
   };

@@ -98,6 +98,8 @@ namespace margelo::nitro::documentscanner { struct ScannerFailure; }
 namespace margelo::nitro::documentscanner { struct TakePhotoOptions; }
 // Forward declaration of `TextCapture` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextCapture; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
 // Forward declaration of `TextGuideColors` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextGuideColors; }
 // Forward declaration of `TextGuideFontWeight` to properly resolve imports.
@@ -197,6 +199,7 @@ namespace ReactNativeDocumentScanner { class HybridTextSessionSpec_cxx; }
 #include "ScannerFailure.hpp"
 #include "TakePhotoOptions.hpp"
 #include "TextCapture.hpp"
+#include "TextCharacter.hpp"
 #include "TextGuide.hpp"
 #include "TextGuideColors.hpp"
 #include "TextGuideFontWeight.hpp"
@@ -2026,6 +2029,32 @@ namespace margelo::nitro::documentscanner::bridge::swift {
   // pragma MARK: std::weak_ptr<HybridTextCameraViewSpec>
   using std__weak_ptr_HybridTextCameraViewSpec_ = std::weak_ptr<HybridTextCameraViewSpec>;
   inline std__weak_ptr_HybridTextCameraViewSpec_ weakify_std__shared_ptr_HybridTextCameraViewSpec_(const std::shared_ptr<HybridTextCameraViewSpec>& strong) noexcept { return strong; }
+  
+  // pragma MARK: std::vector<TextCharacter>
+  /**
+   * Specialized version of `std::vector<TextCharacter>`.
+   */
+  using std__vector_TextCharacter_ = std::vector<TextCharacter>;
+  inline std::vector<TextCharacter> create_std__vector_TextCharacter_(size_t size) noexcept {
+    std::vector<TextCharacter> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::optional<std::vector<TextCharacter>>
+  /**
+   * Specialized version of `std::optional<std::vector<TextCharacter>>`.
+   */
+  using std__optional_std__vector_TextCharacter__ = std::optional<std::vector<TextCharacter>>;
+  inline std::optional<std::vector<TextCharacter>> create_std__optional_std__vector_TextCharacter__(const std::vector<TextCharacter>& value) noexcept {
+    return std::optional<std::vector<TextCharacter>>(value);
+  }
+  inline bool has_value_std__optional_std__vector_TextCharacter__(const std::optional<std::vector<TextCharacter>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::vector<TextCharacter> get_std__optional_std__vector_TextCharacter__(const std::optional<std::vector<TextCharacter>>& optional) noexcept {
+    return optional.value();
+  }
   
   // pragma MARK: std::vector<TextWord>
   /**

@@ -32,7 +32,10 @@ data class TextWord(
   val line: Double,
   @DoNotStrip
   @Keep
-  val confidence: Double
+  val confidence: Double,
+  @DoNotStrip
+  @Keep
+  val characters: Array<TextCharacter>?
 ) {
   /* primary constructor */
 
@@ -44,6 +47,7 @@ data class TextWord(
       && Objects.deepEquals(this.corners, other.corners)
       && Objects.deepEquals(this.line, other.line)
       && Objects.deepEquals(this.confidence, other.confidence)
+      && Objects.deepEquals(this.characters, other.characters)
   }
 
   override fun hashCode(): Int {
@@ -52,7 +56,8 @@ data class TextWord(
       bounds,
       corners,
       line,
-      confidence
+      confidence,
+      characters
     ).contentDeepHashCode()
   }
 
@@ -64,8 +69,8 @@ data class TextWord(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(text: String, bounds: TextRegion, corners: DocumentCorners, line: Double, confidence: Double): TextWord {
-      return TextWord(text, bounds, corners, line, confidence)
+    private fun fromCpp(text: String, bounds: TextRegion, corners: DocumentCorners, line: Double, confidence: Double, characters: Array<TextCharacter>?): TextWord {
+      return TextWord(text, bounds, corners, line, confidence, characters)
     }
   }
 }

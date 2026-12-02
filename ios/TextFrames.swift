@@ -160,16 +160,40 @@ func jpegDataURI(_ image: CGImage, quality: Double = 0.85) -> String? {
   return "data:image/jpeg;base64," + (data as Data).base64EncodedString()
 }
 
+/// One character as read, in pixels of the crop with a top-left origin: its text, corners from top left clockwise, and
+/// confidence.
+struct ReadTextCharacter {
+  let text: String
+  let corners: [CGPoint]
+  let confidence: Double
+}
+
 /// A line as read, in pixels of the crop with a top-left origin: its corners from top left clockwise, how sure the
-/// recognizer is of it, and its words with their own corners.
+/// recognizer is of it, and its words with their own corners and optional characters.
 struct ReadTextLine {
   let corners: [CGPoint]
   let confidence: Double
-  let words: [(text: String, corners: [CGPoint])]
+  let words: [(text: String, corners: [CGPoint], characters: [ReadTextCharacter])]
+}
+
+/// Linearly interpolates a sub-quadrilateral from fraction `start` to `end` along `quad`'s top and bottom edges.
+func subdivideQuad(_ quad: [CGPoint], start: Double, end: Double) -> [CGPoint] {
+  guard quad.count == 4 else { return quad }
+  let t0 = CGFloat(min(max(start, 0), 1))
+  let t1 = CGFloat(min(max(end, Double(t0)), 1))
+  func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+    CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+  }
+  return [
+    lerp(quad[0], quad[1], t0),
+    lerp(quad[0], quad[1], t1),
+    lerp(quad[3], quad[2], t1),
+    lerp(quad[3], quad[2], t0),
+  ]
 }
 
 /// The lines Vision reads in `image`, in pixels of it with a top-left origin. Throws when the recognizer fails.
-func readTextLines(_ image: CGImage) throws -> [ReadTextLine] {
+func readTextLines(_ image: CGImage, includeCharacters: Bool = false) throws -> [ReadTextLine] {
   let request = VNRecognizeTextRequest()
   request.recognitionLevel = .accurate
   // Codes, serials and names are read as printed, not corrected into dictionary words.
@@ -182,26 +206,65 @@ func readTextLines(_ image: CGImage) throws -> [ReadTextLine] {
   func corners(_ box: VNRectangleObservation) -> [CGPoint] {
     [pixels(box.topLeft), pixels(box.topRight), pixels(box.bottomRight), pixels(box.bottomLeft)]
   }
+  func spanAlong(_ q: [CGPoint], axis: (x: Double, y: Double)) -> Double {
+    let projections = q.map { Double($0.x) * axis.x + Double($0.y) * axis.y }
+    guard let low = projections.min(), let high = projections.max() else { return 0 }
+    return high - low
+  }
   return (request.results ?? []).compactMap { observation in
     guard let candidate = observation.topCandidates(1).first else { return nil }
     let text = candidate.string
-    var words: [(text: String, corners: [CGPoint])] = []
+    let confidence = Double(candidate.confidence)
+    var words: [(text: String, corners: [CGPoint], characters: [ReadTextCharacter])] = []
     var index = text.startIndex
     while index < text.endIndex {
       guard let start = text[index...].firstIndex(where: { !$0.isWhitespace }) else { break }
       let end = text[start...].firstIndex(where: \.isWhitespace) ?? text.endIndex
       let range = start..<end
-      if let box = try? candidate.boundingBox(for: range) { words.append((String(text[range]), corners(box))) }
+      if let box = try? candidate.boundingBox(for: range) {
+        let wordText = String(text[range])
+        let wordCorners = corners(box)
+        var characters: [ReadTextCharacter] = []
+        if includeCharacters {
+          let charCount = wordText.count
+          let dx = Double(wordCorners[1].x - wordCorners[0].x)
+          let dy = Double(wordCorners[1].y - wordCorners[0].y)
+          let len = hypot(dx, dy)
+          let axis = len > 0 ? (x: dx / len, y: dy / len) : (x: 1.0, y: 0.0)
+          let wordSpan = spanAlong(wordCorners, axis: axis)
+          var charIndex = range.lowerBound
+          var i = 0
+          while charIndex < range.upperBound {
+            let nextIndex = text.index(after: charIndex)
+            let charStr = String(text[charIndex..<nextIndex])
+            var charCorners: [CGPoint]?
+            if let charBox = try? candidate.boundingBox(for: charIndex..<nextIndex) {
+              let candidateCorners = corners(charBox)
+              let charSpan = spanAlong(candidateCorners, axis: axis)
+              // Vision may return the whole word box for a single character; fall back to subdivision when it does.
+              if charCount == 1 || wordSpan <= 0 || charSpan <= wordSpan * 0.85 {
+                charCorners = candidateCorners
+              }
+            }
+            let resolved = charCorners ?? subdivideQuad(wordCorners, start: Double(i) / Double(charCount),
+                                                        end: Double(i + 1) / Double(charCount))
+            characters.append(ReadTextCharacter(text: charStr, corners: resolved, confidence: confidence))
+            charIndex = nextIndex
+            i += 1
+          }
+        }
+        words.append((wordText, wordCorners, characters))
+      }
       index = end
     }
-    return ReadTextLine(corners: corners(observation), confidence: Double(candidate.confidence), words: words)
+    return ReadTextLine(corners: corners(observation), confidence: confidence, words: words)
   }
 }
 
 /// The words of `lines` in a `width` by `height` crop, in reading order, numbered by line and normalized to the crop.
 /// Lines run across the text's direction, the median of their top edges so one odd line does not turn the rest, and
 /// words along it.
-func textWords(_ lines: [ReadTextLine], width: Double, height: Double) -> [TextWord] {
+func textWords(_ lines: [ReadTextLine], width: Double, height: Double, includeCharacters: Bool = false) -> [TextWord] {
   guard width > 0, height > 0 else { return [] }
   func centre(_ q: [CGPoint]) -> CGPoint {
     CGPoint(x: q.map(\.x).reduce(0, +) / CGFloat(q.count), y: q.map(\.y).reduce(0, +) / CGFloat(q.count))
@@ -214,21 +277,48 @@ func textWords(_ lines: [ReadTextLine], width: Double, height: Double) -> [TextW
   func along(_ q: [CGPoint]) -> Double { let c = centre(q); return Double(c.x) * alongX + Double(c.y) * alongY }
   func across(_ q: [CGPoint]) -> Double { let c = centre(q); return -Double(c.x) * alongY + Double(c.y) * alongX }
   func point(_ p: CGPoint) -> DocumentPoint { DocumentPoint(x: Double(p.x) / width, y: Double(p.y) / height) }
+  func boundsAndCorners(_ q: [CGPoint]) -> (TextRegion, DocumentCorners) {
+    let xs = q.map { Double($0.x) }
+    let ys = q.map { Double($0.y) }
+    let bounds = TextRegion(x: xs.min()! / width, y: ys.min()! / height,
+                            width: (xs.max()! - xs.min()!) / width, height: (ys.max()! - ys.min()!) / height)
+    let corners = DocumentCorners(topLeft: point(q[0]), topRight: point(q[1]),
+                                  bottomRight: point(q[2]), bottomLeft: point(q[3]))
+    return (bounds, corners)
+  }
   return lines.filter { $0.corners.count == 4 }.sorted { across($0.corners) < across($1.corners) }.enumerated()
     .flatMap { index, line in
       line.words.filter { !$0.text.allSatisfy(\.isWhitespace) && $0.corners.count == 4 }
         .sorted { along($0.corners) < along($1.corners) }
         .map { word in
-          let xs = word.corners.map { Double($0.x) }
-          let ys = word.corners.map { Double($0.y) }
-          let q = word.corners
+          let (bounds, corners) = boundsAndCorners(word.corners)
+          let characters: [TextCharacter]?
+          if !includeCharacters {
+            characters = nil
+          } else if !word.characters.isEmpty {
+            characters = word.characters
+              .filter { !$0.text.isEmpty && $0.corners.count == 4 }
+              .sorted { along($0.corners) < along($1.corners) }
+              .map { ch in
+                let (cBounds, cCorners) = boundsAndCorners(ch.corners)
+                return TextCharacter(text: ch.text, bounds: cBounds, corners: cCorners, confidence: ch.confidence)
+              }
+          } else {
+            let chars = Array(word.text)
+            let count = chars.count
+            characters = chars.enumerated().map { i, ch in
+              let cq = subdivideQuad(word.corners, start: Double(i) / Double(count), end: Double(i + 1) / Double(count))
+              let (cBounds, cCorners) = boundsAndCorners(cq)
+              return TextCharacter(text: String(ch), bounds: cBounds, corners: cCorners, confidence: line.confidence)
+            }
+          }
           return TextWord(
             text: word.text,
-            bounds: TextRegion(x: xs.min()! / width, y: ys.min()! / height,
-                               width: (xs.max()! - xs.min()!) / width, height: (ys.max()! - ys.min()!) / height),
-            corners: DocumentCorners(topLeft: point(q[0]), topRight: point(q[1]), bottomRight: point(q[2]),
-                                     bottomLeft: point(q[3])),
-            line: Double(index), confidence: line.confidence)
+            bounds: bounds,
+            corners: corners,
+            line: Double(index),
+            confidence: line.confidence,
+            characters: characters)
         }
     }
 }

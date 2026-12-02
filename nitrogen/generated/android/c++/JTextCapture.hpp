@@ -14,10 +14,13 @@
 #include "DocumentPoint.hpp"
 #include "JDocumentCorners.hpp"
 #include "JDocumentPoint.hpp"
+#include "JTextCharacter.hpp"
 #include "JTextRegion.hpp"
 #include "JTextWord.hpp"
+#include "TextCharacter.hpp"
 #include "TextRegion.hpp"
 #include "TextWord.hpp"
+#include <optional>
 #include <string>
 #include <vector>
 
