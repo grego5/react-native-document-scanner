@@ -476,6 +476,21 @@ namespace margelo::nitro::documentscanner::bridge::swift {
     return optional.value();
   }
   
+  // pragma MARK: std::optional<double>
+  /**
+   * Specialized version of `std::optional<double>`.
+   */
+  using std__optional_double_ = std::optional<double>;
+  inline std::optional<double> create_std__optional_double_(const double& value) noexcept {
+    return std::optional<double>(value);
+  }
+  inline bool has_value_std__optional_double_(const std::optional<double>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline double get_std__optional_double_(const std::optional<double>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::function<void(CropDraftPreset /* preset */)>
   /**
    * Specialized version of `std::function<void(CropDraftPreset)>`.
@@ -741,21 +756,6 @@ namespace margelo::nitro::documentscanner::bridge::swift {
   }
   inline Result_std__shared_ptr_Promise_std__variant_ScannerFailure__DocumentCorners____ create_Result_std__shared_ptr_Promise_std__variant_ScannerFailure__DocumentCorners____(const std::exception_ptr& error) noexcept {
     return Result<std::shared_ptr<Promise<std::variant<ScannerFailure, DocumentCorners>>>>::withError(error);
-  }
-  
-  // pragma MARK: std::optional<double>
-  /**
-   * Specialized version of `std::optional<double>`.
-   */
-  using std__optional_double_ = std::optional<double>;
-  inline std::optional<double> create_std__optional_double_(const double& value) noexcept {
-    return std::optional<double>(value);
-  }
-  inline bool has_value_std__optional_double_(const std::optional<double>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline double get_std__optional_double_(const std::optional<double>& optional) noexcept {
-    return optional.value();
   }
   
   // pragma MARK: std::optional<DocumentImageFormat>

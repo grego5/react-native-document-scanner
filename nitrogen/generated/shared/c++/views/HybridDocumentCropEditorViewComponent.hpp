@@ -51,6 +51,8 @@ namespace margelo::nitro::documentscanner::views {
     nitro::ReactProp<std::string> pageId;
     nitro::ReactProp<std::optional<DocumentFilter>> filter;
     nitro::ReactProp<std::optional<bool>> rectangle;
+    nitro::ReactProp<std::optional<double>> edgeColor;
+    nitro::ReactProp<std::optional<double>> activeEdgeColor;
     nitro::ReactProp<std::optional<std::function<void(CropDraftPreset /* preset */)>>> onPresetChange;
     nitro::ReactProp<std::optional<std::function<void(double /* width */, double /* height */)>>> onLoad;
     nitro::ReactProp<std::optional<std::function<void(const ScannerFailure& /* failure */)>>> onError;
@@ -62,6 +64,8 @@ namespace margelo::nitro::documentscanner::views {
              pageId.hasSameValue(other.pageId) &&
              filter.hasSameValue(other.filter) &&
              rectangle.hasSameValue(other.rectangle) &&
+             edgeColor.hasSameValue(other.edgeColor) &&
+             activeEdgeColor.hasSameValue(other.activeEdgeColor) &&
              onPresetChange.hasSameValue(other.onPresetChange) &&
              onLoad.hasSameValue(other.onLoad) &&
              onError.hasSameValue(other.onError) &&
@@ -74,6 +78,8 @@ namespace margelo::nitro::documentscanner::views {
              pageId.isProvided() ||
              filter.isProvided() ||
              rectangle.isProvided() ||
+             edgeColor.isProvided() ||
+             activeEdgeColor.isProvided() ||
              onPresetChange.isProvided() ||
              onLoad.isProvided() ||
              onError.isProvided() ||

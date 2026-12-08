@@ -8,6 +8,8 @@
     "pageId": true,
     "filter": true,
     "rectangle": true,
+    "edgeColor": true,
+    "activeEdgeColor": true,
     "onPresetChange": true,
     "onLoad": true,
     "onError": true,

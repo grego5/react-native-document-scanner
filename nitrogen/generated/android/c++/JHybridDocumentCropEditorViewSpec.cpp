@@ -120,6 +120,24 @@ namespace margelo::nitro::documentscanner {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JBoolean> /* rectangle */)>("setRectangle");
     method(_javaPart, rectangle.has_value() ? jni::JBoolean::valueOf(rectangle.value()) : nullptr);
   }
+  std::optional<double> JHybridDocumentCropEditorViewSpec::getEdgeColor() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getEdgeColor");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->value()) : std::nullopt;
+  }
+  void JHybridDocumentCropEditorViewSpec::setEdgeColor(std::optional<double> edgeColor) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* edgeColor */)>("setEdgeColor");
+    method(_javaPart, edgeColor.has_value() ? jni::JDouble::valueOf(edgeColor.value()) : nullptr);
+  }
+  std::optional<double> JHybridDocumentCropEditorViewSpec::getActiveEdgeColor() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getActiveEdgeColor");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->value()) : std::nullopt;
+  }
+  void JHybridDocumentCropEditorViewSpec::setActiveEdgeColor(std::optional<double> activeEdgeColor) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* activeEdgeColor */)>("setActiveEdgeColor");
+    method(_javaPart, activeEdgeColor.has_value() ? jni::JDouble::valueOf(activeEdgeColor.value()) : nullptr);
+  }
   std::optional<std::function<void(CropDraftPreset /* preset */)>> JHybridDocumentCropEditorViewSpec::getOnPresetChange() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_CropDraftPreset::javaobject>()>("getOnPresetChange_cxx");
     auto __result = method(_javaPart);

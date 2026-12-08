@@ -52,6 +52,18 @@ abstract class HybridDocumentCropEditorViewSpec: HybridView() {
   @set:Keep
   abstract var rectangle: Boolean?
   
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
+  abstract var edgeColor: Double?
+  
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
+  abstract var activeEdgeColor: Double?
+  
   abstract var onPresetChange: ((preset: CropDraftPreset) -> Unit)?
   
   private var onPresetChange_cxx: Func_void_CropDraftPreset?

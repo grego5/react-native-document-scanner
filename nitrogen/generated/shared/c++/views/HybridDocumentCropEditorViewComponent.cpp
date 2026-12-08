@@ -25,6 +25,8 @@ namespace margelo::nitro::documentscanner::views {
     pageId(nitro::ReactProp<std::string>::fromRawValue("DocumentCropEditorView", "pageId", rawProps, sourceProps.pageId)),
     filter(nitro::ReactProp<std::optional<DocumentFilter>>::fromRawValue("DocumentCropEditorView", "filter", rawProps, sourceProps.filter)),
     rectangle(nitro::ReactProp<std::optional<bool>>::fromRawValue("DocumentCropEditorView", "rectangle", rawProps, sourceProps.rectangle)),
+    edgeColor(nitro::ReactProp<std::optional<double>>::fromRawValue("DocumentCropEditorView", "edgeColor", rawProps, sourceProps.edgeColor)),
+    activeEdgeColor(nitro::ReactProp<std::optional<double>>::fromRawValue("DocumentCropEditorView", "activeEdgeColor", rawProps, sourceProps.activeEdgeColor)),
     onPresetChange(nitro::ReactProp<std::optional<std::function<void(CropDraftPreset /* preset */)>>>::fromRawValue("DocumentCropEditorView", "onPresetChange", rawProps, sourceProps.onPresetChange)),
     onLoad(nitro::ReactProp<std::optional<std::function<void(double /* width */, double /* height */)>>>::fromRawValue("DocumentCropEditorView", "onLoad", rawProps, sourceProps.onLoad)),
     onError(nitro::ReactProp<std::optional<std::function<void(const ScannerFailure& /* failure */)>>>::fromRawValue("DocumentCropEditorView", "onError", rawProps, sourceProps.onError)),
@@ -40,6 +42,8 @@ namespace margelo::nitro::documentscanner::views {
       case hashString("pageId"): return true;
       case hashString("filter"): return true;
       case hashString("rectangle"): return true;
+      case hashString("edgeColor"): return true;
+      case hashString("activeEdgeColor"): return true;
       case hashString("onPresetChange"): return true;
       case hashString("onLoad"): return true;
       case hashString("onError"): return true;

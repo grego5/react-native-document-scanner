@@ -231,12 +231,13 @@ final class CropEditorTests: XCTestCase {
       fingers.move([1: (80, 120)])
       fingers.up(1, 80, 120)
       assertCorners(editor.corners, [0.2, 0.3, 0.95, 0.3, 0.95, 0.9, 0.2, 0.9])
-      // An edge middle is no handle, and two fingers away from the corners do not zoom.
-      let before = editor.corners
-      fingers.down(1, 230, 120)
-      fingers.move([1: (230, 200)])
-      fingers.up(1, 230, 200)
-      assertCorners(editor.corners, before)
+      // An edge middle is no handle: the finger inside moves the whole rectangle, stopping at the photo.
+      fingers.down(1, 230, 130)
+      fingers.move([1: (230, 210)])
+      fingers.up(1, 230, 210)
+      assertCorners(editor.corners, [0.2, 0.4, 0.95, 0.4, 0.95, 1, 0.2, 1])
+      // Two fingers do not zoom.
+      fingers.time += 5
       fingers.down(1, 150, 200)
       fingers.down(2, 250, 200)
       fingers.move([1: (100, 200), 2: (300, 200)])
@@ -244,6 +245,92 @@ final class CropEditorTests: XCTestCase {
     }
     XCTAssertEqual(CropCornerEditing.moveRectangleCorner([0.2, 0.1, 0.8, 0.1, 0.8, 0.9, 0.2, 0.9], 0, x: 0.9, y: 0.3), nil,
                    "a corner past the opposite one turns the rectangle inside out")
+  }
+
+  @MainActor
+  func testAFingerInsideTheCropMovesItWholeAndASecondFingerPinchesInstead() throws {
+    try editor { editor, fingers in
+      try editor.replaceCorners(inset)
+      editor.activeEdgeColor = UIColor.red.cgColor
+      var published: [CornerCoordinates] = []
+      editor.onCornersEdited = { published.append($0) }
+      // Within the tap slop nothing moves and no edge is active.
+      fingers.down(1, 200, 200)
+      fingers.move([1: (204, 200)])
+      assertCorners(editor.corners, inset)
+      XCTAssertTrue(editor.activeOutline.path!.isEmpty)
+      // Past it the crop keeps its shape, every edge active, and stops at the photo's edge.
+      fingers.move([1: (240, 180)])
+      assertCorners(editor.corners, [0.2, 0.05, 1, 0.05, 1, 0.85, 0.2, 0.85])
+      fingers.move([1: (400, 0)])
+      assertCorners(editor.corners, [0.2, 0, 1, 0, 1, 0.8, 0.2, 0.8])
+      XCTAssertEqual(editor.activeOutline.path!.boundingBox, CGRect(x: 80, y: 0, width: 320, height: 320))
+      XCTAssertTrue(editor.outline.path!.isEmpty, "no edge is drawn in both colors")
+      XCTAssertTrue(editor.handles.path!.isEmpty, "every corner handle moves")
+      fingers.up(1, 400, 0)
+      XCTAssertEqual(published.count, 1)
+      XCTAssertTrue(editor.activeOutline.path!.isEmpty)
+
+      // A second finger returns the crop and pinches the photo.
+      let before = editor.corners
+      fingers.time += 5
+      fingers.down(1, 200, 200)
+      fingers.move([1: (150, 200)])
+      fingers.down(2, 250, 200)
+      assertCorners(editor.corners, before)
+      fingers.move([1: (100, 200), 2: (300, 200)])
+      XCTAssertEqual(editor.zoom, 2)
+      fingers.up(1, 100, 200); fingers.up(2, 300, 200)
+      assertCorners(editor.corners, before)
+      XCTAssertEqual(published.count, 1)
+    }
+  }
+
+  @MainActor
+  func testCornerDragColorsItsTwoEdgesOnlyWithAnActiveColor() throws {
+    try editor { editor, fingers in
+      try editor.replaceCorners(inset)
+      fingers.down(1, 40, 40)
+      XCTAssertTrue(editor.activeOutline.path!.isEmpty)
+      fingers.up(1, 40, 40)
+      editor.activeEdgeColor = UIColor.red.cgColor
+      // The top-left corner's edges run from the bottom-left corner through it to the top-right.
+      fingers.down(1, 40, 40)
+      let radius = CropEditorView.cornerRadius
+      XCTAssertEqual(editor.activeOutline.path!.boundingBox, CGRect(x: 40, y: 40, width: 320, height: 320))
+      XCTAssertFalse(editor.activeGrips.path!.isEmpty)
+      // Only the dragged corner's handle is active.
+      XCTAssertEqual(editor.activeHandles.path!.boundingBox, CGRect(x: 40 - radius, y: 40 - radius,
+                                                                    width: radius * 2, height: radius * 2))
+      fingers.up(1, 40, 40)
+      XCTAssertTrue(editor.activeHandles.path!.isEmpty)
+      // An edge drag colors that edge and both of its corners.
+      fingers.down(1, 200, 40)
+      XCTAssertEqual(editor.activeOutline.path!.boundingBox, CGRect(x: 40, y: 40, width: 320, height: 0))
+      XCTAssertEqual(editor.activeHandles.path!.boundingBox, CGRect(x: 40 - radius, y: 40 - radius,
+                                                                    width: 320 + radius * 2, height: radius * 2))
+      fingers.up(1, 200, 40)
+    }
+  }
+
+  @MainActor
+  func testAHeldFingerInsideTheCropMovesItWithoutPassingTheSlop() throws {
+    try editor { editor, fingers in
+      try editor.replaceCorners(inset)
+      editor.activeEdgeColor = UIColor.red.cgColor
+      var published: [CornerCoordinates] = []
+      editor.onCornersEdited = { published.append($0) }
+      fingers.down(1, 200, 200)
+      editor.holdElapsed()
+      XCTAssertFalse(editor.activeOutline.path!.isEmpty, "a held crop shows as moving before the finger moves")
+      fingers.move([1: (204, 200)])
+      assertCorners(editor.corners, [0.11, 0.1, 0.91, 0.1, 0.91, 0.9, 0.11, 0.9])
+      fingers.up(1, 204, 200)
+      XCTAssertEqual(published.count, 1)
+      // A hold after the finger lifted changes nothing.
+      editor.holdElapsed()
+      XCTAssertTrue(editor.activeOutline.path!.isEmpty)
+    }
   }
 
   @MainActor

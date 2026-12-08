@@ -118,6 +118,20 @@ namespace margelo::nitro::documentscanner {
     inline void setRectangle(std::optional<bool> rectangle) noexcept override {
       _swiftPart.setRectangle(rectangle);
     }
+    inline std::optional<double> getEdgeColor() noexcept override {
+      auto __result = _swiftPart.getEdgeColor();
+      return __result;
+    }
+    inline void setEdgeColor(std::optional<double> edgeColor) noexcept override {
+      _swiftPart.setEdgeColor(edgeColor);
+    }
+    inline std::optional<double> getActiveEdgeColor() noexcept override {
+      auto __result = _swiftPart.getActiveEdgeColor();
+      return __result;
+    }
+    inline void setActiveEdgeColor(std::optional<double> activeEdgeColor) noexcept override {
+      _swiftPart.setActiveEdgeColor(activeEdgeColor);
+    }
     inline std::optional<std::function<void(CropDraftPreset /* preset */)>> getOnPresetChange() noexcept override {
       auto __result = _swiftPart.getOnPresetChange();
       return __result;

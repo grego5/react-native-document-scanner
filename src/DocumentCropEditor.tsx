@@ -1,7 +1,7 @@
 import { getNativeScanSession, synchronizeSession, type ScanSession } from './ScanSession'
 import { callback, getHostComponent } from 'react-native-nitro-modules'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react'
-import type { ViewProps } from 'react-native'
+import { processColor, type ViewProps } from 'react-native'
 import type {
   CropPreset,
   CropDraftPreset,
@@ -19,10 +19,29 @@ const NativeCropEditor = getHostComponent<
 >('DocumentCropEditorView', () => DocumentCropEditorViewConfig)
 
 export interface CropEditorProps
-  extends Omit<DocumentCropEditorProps, 'hybridRef' | 'onError' | 'session'>,
+  extends Omit<DocumentCropEditorProps, 'hybridRef' | 'onError' | 'session' | 'edgeColor' | 'activeEdgeColor'>,
     ViewProps {
   session: ScanSession
+  /**
+   * Color of the crop's edges and handles, as a React Native color string such as '#ff3b30' or 'rgba(255, 59, 48, 0.8)';
+   * defaults to teal. PlatformColor and DynamicColorIOS values are not supported.
+   */
+  edgeColor?: string
+  /**
+   * Color of the edges and corner handles a drag moves, as a color string like `edgeColor`; unset, they keep
+   * `edgeColor`.
+   */
+  activeEdgeColor?: string
   onError?: (error: ScannerError) => void
+}
+
+/** [color] as a native ARGB number; undefined when unset or unsupported. */
+function nativeColor(name: string, color: string | undefined): number | undefined {
+  if (color == null) return undefined
+  const value = processColor(color)
+  if (typeof value === 'number') return value
+  if (__DEV__) console.warn(`CropEditor: unsupported ${name} ${JSON.stringify(color)}; using the default.`)
+  return undefined
 }
 
 /** Native crop editing over a captured photo; see `DocumentCropEditorProps`. */
@@ -37,6 +56,8 @@ export const CropEditor = forwardRef<CropEditorRef, CropEditorProps>(function Cr
   pageId,
   filter = 'none',
   rectangle = false,
+  edgeColor,
+  activeEdgeColor,
   onLoad,
   onPresetChange,
   onError,
@@ -66,6 +87,9 @@ export const CropEditor = forwardRef<CropEditorRef, CropEditorProps>(function Cr
     [],
   )
 
+  const nativeEdgeColor = useMemo(() => nativeColor('edgeColor', edgeColor), [edgeColor])
+  const nativeActiveEdgeColor = useMemo(() => nativeColor('activeEdgeColor', activeEdgeColor), [activeEdgeColor])
+
   const nativeRef = useRef<DocumentCropEditorMethods | null>(null)
   const owner = useRef(session)
   useLayoutEffect(() => { owner.current = session }, [session])
@@ -93,6 +117,8 @@ export const CropEditor = forwardRef<CropEditorRef, CropEditorProps>(function Cr
       hybridRef={setRef}
       filter={filter}
       rectangle={rectangle}
+      edgeColor={nativeEdgeColor}
+      activeEdgeColor={nativeActiveEdgeColor}
       onPresetChange={native.onPresetChange}
       onLoad={native.onLoad}
       onError={native.onError}

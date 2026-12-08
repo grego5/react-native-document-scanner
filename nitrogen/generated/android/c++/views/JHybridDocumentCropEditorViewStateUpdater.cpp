@@ -74,6 +74,16 @@ void JHybridDocumentCropEditorViewStateUpdater::updateViewProps(jni::alias_ref<j
     hybridView->setRectangle(newProps->rectangle.get());
   }
   if (oldProps == nullptr
+        ? newProps->edgeColor.isProvided()
+        : !newProps->edgeColor.hasSameValue(oldProps->edgeColor)) {
+    hybridView->setEdgeColor(newProps->edgeColor.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->activeEdgeColor.isProvided()
+        : !newProps->activeEdgeColor.hasSameValue(oldProps->activeEdgeColor)) {
+    hybridView->setActiveEdgeColor(newProps->activeEdgeColor.get());
+  }
+  if (oldProps == nullptr
         ? newProps->onPresetChange.isProvided()
         : !newProps->onPresetChange.hasSameValue(oldProps->onPresetChange)) {
     hybridView->setOnPresetChange(newProps->onPresetChange.get());

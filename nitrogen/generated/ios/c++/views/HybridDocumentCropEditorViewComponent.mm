@@ -122,6 +122,18 @@ using namespace margelo::nitro::documentscanner::views;
           : !newViewProps.rectangle.hasSameValue(oldViewProps->rectangle)) {
       swiftPart.setRectangle(newViewProps.rectangle.get());
     }
+    // edgeColor: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.edgeColor.isProvided()
+          : !newViewProps.edgeColor.hasSameValue(oldViewProps->edgeColor)) {
+      swiftPart.setEdgeColor(newViewProps.edgeColor.get());
+    }
+    // activeEdgeColor: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.activeEdgeColor.isProvided()
+          : !newViewProps.activeEdgeColor.hasSameValue(oldViewProps->activeEdgeColor)) {
+      swiftPart.setActiveEdgeColor(newViewProps.activeEdgeColor.get());
+    }
     // onPresetChange: optional
     if (oldViewProps == nullptr
           ? newViewProps.onPresetChange.isProvided()

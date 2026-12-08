@@ -9,10 +9,11 @@ import type { ScannerFailure } from './ScannerFailure'
 
 /**
  * Native crop editing over an upright, contain-fitted photo. Corners move alone; an edge moves both of its corners
- * by the same displacement, shortened at the photo's bounds. Moves are clamped to the photo, and moves that would
- * make the corners crossed, concave or collapsed are ignored. Dragging a corner shows a magnifier beside the finger. Two
- * fingers placed away from the handles pinch and pan the photo up to 5x, and a double tap fits it again; handles keep
- * their size on screen, and the corners stay in photo coordinates.
+ * by the same displacement, shortened at the photo's bounds; one finger inside the crop, away from the handles, moves
+ * the whole crop once dragged 5 points or held for 0.1 s, stopping at the photo's bounds. Moves are clamped to the
+ * photo, and moves that would make the corners crossed, concave or collapsed are ignored. Dragging a corner shows a magnifier beside the finger. Two fingers placed
+ * away from the handles pinch and pan the photo up to 5x, a second finger cancelling a whole-crop move, and a double
+ * tap fits it again; handles keep their size on screen, and the corners stay in photo coordinates.
  */
 export interface DocumentCropEditorProps extends HybridViewProps {
   /** Native session page whose immutable original is edited; EXIF orientation is applied.
@@ -27,11 +28,19 @@ export interface DocumentCropEditorProps extends HybridViewProps {
    */
   filter?: DocumentFilter
   /**
-   * Keeps the crop an upright rectangle, as for an ordinary photo: only corners move, the opposite corner fixed and
-   * the other two following; there are no edge handles and no zoom; `auto` takes the candidate's bounding rectangle,
-   * and a non-rectangular crop is squared to its bounding rectangle when shown. Defaults to false.
+   * Keeps the crop an upright rectangle, as for an ordinary photo: corners move with the opposite corner fixed and
+   * the other two following, and the whole crop moves; there are no edge handles and no zoom; `auto` takes the
+   * candidate's bounding rectangle, and a non-rectangular crop is squared to its bounding rectangle when shown.
+   * Defaults to false.
    */
   rectangle?: boolean
+  /** ARGB color of the crop's edges and handles; the CropEditor wrapper takes a color string. Defaults to teal. */
+  edgeColor?: number
+  /**
+   * ARGB color of the edges and corner handles a drag moves: a dragged corner and its two edges, a dragged edge and its
+   * two corners, or everything while the whole crop moves. Unset, they keep `edgeColor`.
+   */
+  activeEdgeColor?: number
   /** Initial draft classification and changes after presets or corner drags. Full frame takes precedence over auto. */
   onPresetChange?: (preset: CropDraftPreset) => void
   /** Called with the upright photo's decoded size, in pixels, each time a new page is shown. */

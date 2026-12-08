@@ -6,6 +6,9 @@ export const colors = {
   surface: '#202b33',
   border: '#43525e',
   text: '#f0f5f7',
+  /** Crop outline and handles, and the edges a drag moves. */
+  cropEdge: '#9fd3ea',
+  cropActiveEdge: '#ffb020',
 }
 
 const GUTTER = 20

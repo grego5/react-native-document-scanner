@@ -24,6 +24,16 @@ enum CropCornerEditing {
     return out.array
   }
 
+  /// Every corner moved by (dx, dy), shortened along each axis so the crop stays in the
+  /// photo; the shape is kept.
+  static func translate(_ corners: CornerCoordinates, dx: Double, dy: Double) -> CornerCoordinates {
+    let xs = [corners[0], corners[2], corners[4], corners[6]], ys = [corners[1], corners[3], corners[5], corners[7]]
+    // A crop already past an edge may not move further out, but is never pulled in.
+    let x = min(max(dx, min(0, -xs.min()!)), max(0, 1 - xs.max()!))
+    let y = min(max(dy, min(0, -ys.min()!)), max(0, 1 - ys.max()!))
+    return corners.enumerated().map { $0.element + ($0.offset % 2 == 0 ? x : y) }
+  }
+
   /// The narrowest a rectangle crop gets along either axis, of the photo's side.
   static let minRectangleSide = 0.02
 

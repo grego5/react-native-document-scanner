@@ -22,6 +22,10 @@ namespace margelo::nitro::documentscanner {
       prototype.registerHybridSetter("filter", &HybridDocumentCropEditorViewSpec::setFilter);
       prototype.registerHybridGetter("rectangle", &HybridDocumentCropEditorViewSpec::getRectangle);
       prototype.registerHybridSetter("rectangle", &HybridDocumentCropEditorViewSpec::setRectangle);
+      prototype.registerHybridGetter("edgeColor", &HybridDocumentCropEditorViewSpec::getEdgeColor);
+      prototype.registerHybridSetter("edgeColor", &HybridDocumentCropEditorViewSpec::setEdgeColor);
+      prototype.registerHybridGetter("activeEdgeColor", &HybridDocumentCropEditorViewSpec::getActiveEdgeColor);
+      prototype.registerHybridSetter("activeEdgeColor", &HybridDocumentCropEditorViewSpec::setActiveEdgeColor);
       prototype.registerHybridGetter("onPresetChange", &HybridDocumentCropEditorViewSpec::getOnPresetChange);
       prototype.registerHybridSetter("onPresetChange", &HybridDocumentCropEditorViewSpec::setOnPresetChange);
       prototype.registerHybridGetter("onLoad", &HybridDocumentCropEditorViewSpec::getOnLoad);

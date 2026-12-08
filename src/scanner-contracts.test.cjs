@@ -447,7 +447,7 @@ function reviewComponent({ platform = 'android', useState = initial => [initial,
     'react-native-document-scanner': { CropEditor: 'CropEditor', ImagePager: 'ImagePager' },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     '../lib/scanSession': appModel,
-    '../styles': { styles: {} }, '../hooks/usePhotoActions': { usePhotoActions },
+    '../styles': { styles: {}, colors: {} }, '../hooks/usePhotoActions': { usePhotoActions },
     './SheetModal': { SheetModal: 'SheetModal' }, './ExportSheet': { ExportSheet: 'ExportSheet' },
     './PageStrip': { PageStrip: 'PageStrip' }, './ActionButton': { ActionButton: 'ActionButton' },
     './PrimaryButton': { PrimaryButton: 'PrimaryButton' },
@@ -1415,6 +1415,7 @@ test('crop ref reads the native draft and applies presets without React geometry
       useMemo: fn => fn(), useLayoutEffect: fn => fn(),
       useImperativeHandle: (target, fn) => { target.current = fn() } },
     'react/jsx-runtime': { jsx }, 'react-native-nitro-modules': { callback: fn => fn, getHostComponent: () => 'Editor' },
+    'react-native': { processColor: color => (color === 'red' ? 0xffff0000 : null) },
     './ScanSession': sessionAdapter, './ScannerError': errors,
     '../nitrogen/generated/shared/json/DocumentCropEditorViewConfig.json': {},
   })
@@ -1424,6 +1425,12 @@ test('crop ref reads the native draft and applies presets without React geometry
   // A removed optional prop must reach native as false, never as React's null.
   assert.equal(CropEditor({ session: f.create(), pageId: 'p', rectangle: true }, { current: null }).props.rectangle, true)
   assert.equal(editor.props.rectangle, false)
+  // Edge colors reach native as ARGB numbers; unset or unsupported ones are left to the native defaults.
+  assert.equal(editor.props.edgeColor, undefined)
+  assert.equal(editor.props.activeEdgeColor, undefined)
+  const colored = CropEditor({ session: f.create(), pageId: 'p', edgeColor: 'red', activeEdgeColor: 'nope' }, { current: null })
+  assert.equal(colored.props.edgeColor, 0xffff0000)
+  assert.equal(colored.props.activeEdgeColor, undefined)
   editor.props.onPresetChange('none')
   editor.props.onPresetChange('custom')
   assert.deepEqual(observedPresets, ['none', 'custom'])
@@ -1473,6 +1480,7 @@ test('session views keep committed callbacks stable across page, direction and s
       },
       'react/jsx-runtime': { jsx: (type, props) => ({ type, props }) },
       'react-native-nitro-modules': { callback: (fn) => fn, getHostComponent: () => 'NativeView' },
+      'react-native': { processColor: () => null },
       [`../nitrogen/generated/shared/json/${config}Config.json`]: {},
       './ScannerError': errors, './ScanSession': sessionAdapter,
     })[exported]

@@ -19,10 +19,12 @@ import kotlin.math.min
 
 /**
  * Draws a contain-fitted upright photo with its crop, and edits the crop by touch: corners move alone, edges move both
- * of their corners. While a corner is dragged, a magnifier floats above the finger, or beside it on the side away from
- * the nearer left or right edge when there is no room above, gliding between the two. Two fingers away from the
- * handles pinch and pan the photo, up to [MAX_ZOOM], and a double tap fits it again; handles keep their size on
- * screen. Main thread only.
+ * of their corners, and one finger inside the crop, away from the handles, moves the whole crop once it passes the touch
+ * slop or is held for a long press. While a corner is dragged, a magnifier floats above the finger, or beside it on the side away from the nearer
+ * left or right edge when there is no room above, gliding between the two. Two fingers away from the handles pinch and
+ * pan the photo, up to [MAX_ZOOM], a second finger abandoning a whole-crop move, and a double tap fits it again; handles
+ * keep their size on screen. The edges and corners a drag moves are drawn in [activeEdgeColor] when set. Main thread
+ * only.
  */
 internal class CropEditorView(context: Context) : View(context) {
   /** Called with the edited corners when a drag that changed it ends. */
@@ -47,8 +49,9 @@ internal class CropEditorView(context: Context) : View(context) {
   }
 
   /**
-   * Keeps the crop an upright rectangle: only its corners move, the opposite corner fixed, with no edge handles and no
-   * pinch, pan or double-tap zoom. Turning it on fits the photo and squares the crop to its bounding rectangle.
+   * Keeps the crop an upright rectangle: its corners move with the opposite corner fixed, and the whole crop moves, with
+   * no edge handles and no pinch, pan or double-tap zoom. Turning it on fits the photo and squares the crop to its
+   * bounding rectangle.
    */
   var rectangle = false
     set(value) {
@@ -58,6 +61,30 @@ internal class CropEditorView(context: Context) : View(context) {
       if (value) {
         corners = CropCornerEditing.boundingRectangle(corners)
         resetZoom()
+      }
+      invalidate()
+    }
+
+  /** ARGB color of the edges and handles. */
+  var edgeColor = DEFAULT_COLOR
+    set(value) {
+      if (field == value) return
+      field = value
+      linePaint.color = value
+      handlePaint.color = value
+      gripPaint.color = value
+      invalidate()
+    }
+
+  /** ARGB color of the edges and corner handles a drag moves; null keeps [edgeColor]. */
+  var activeEdgeColor: Int? = null
+    set(value) {
+      if (field == value) return
+      field = value
+      if (value != null) {
+        activeLinePaint.color = value
+        activeGripPaint.color = value
+        activeHandlePaint.color = value
       }
       invalidate()
     }
@@ -74,16 +101,26 @@ internal class CropEditorView(context: Context) : View(context) {
     invalidate()
   }
 
-  /** [start] is the corners before the touch, [base] the corners after snapping the handle under the finger. */
+  /** What a drag moves: one corner, one edge, or the whole crop. */
+  private enum class Target { CORNER, EDGE, CROP }
+
+  /**
+   * [start] is the corners before the touch, [base] the corners after snapping the handle under the finger. A whole-crop
+   * drag moves once the finger passes the touch slop or is held for a long press.
+   */
   private class Drag(
-    val corner: Boolean,
+    val target: Target,
     val index: Int,
     val pointerId: Int,
     val downX: Float,
     val downY: Float,
     val start: DoubleArray,
     val base: DoubleArray,
-  )
+  ) {
+    var moving = target != Target.CROP
+    /** The sequence's second tap landed on this drag; it fits the photo if the crop never moved. */
+    var doubleTapped = false
+  }
 
   /** What the current touch sequence does, chosen by where its first finger lands. */
   private enum class Gesture { HANDLE, VIEW }
@@ -123,7 +160,9 @@ internal class CropEditorView(context: Context) : View(context) {
     context,
     object : GestureDetector.SimpleOnGestureListener() {
       override fun onDoubleTap(event: MotionEvent): Boolean {
-        resetZoom()
+        // A second tap that starts a whole-crop drag fits the photo only if it lifts without moving the crop.
+        val current = drag
+        if (current != null) current.doubleTapped = true else resetZoom()
         return true
       }
     },
@@ -136,21 +175,41 @@ internal class CropEditorView(context: Context) : View(context) {
   private var lastFrameMs = 0L
 
   private val density = resources.displayMetrics.density
+  private val grabSlop = GRAB_SLOP * density
+  /** Starts a held whole-crop drag that has not moved yet. */
+  private val hold = Runnable {
+    val current = drag ?: return@Runnable
+    if (current.target != Target.CROP || current.moving) return@Runnable
+    current.moving = true
+    invalidate()
+  }
   private val content = RectF()
   private val path = Path()
   private val circle = Path()
   private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+  private val activePath = Path()
   private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = COLOR
+    color = DEFAULT_COLOR
     style = Paint.Style.STROKE
     strokeJoin = Paint.Join.ROUND
+    strokeCap = Paint.Cap.ROUND
+  }
+  private val activeLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeJoin = Paint.Join.ROUND
+    strokeCap = Paint.Cap.ROUND
   }
   private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = COLOR
+    color = DEFAULT_COLOR
     style = Paint.Style.STROKE
     strokeWidth = 2 * density
   }
-  private val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR }
+  private val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DEFAULT_COLOR }
+  private val activeGripPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val activeHandlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = 2 * density
+  }
   private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.WHITE
     style = Paint.Style.STROKE
@@ -165,22 +224,90 @@ internal class CropEditorView(context: Context) : View(context) {
     val source = bitmap ?: return
     if (!fitContent(source)) return
     canvas.drawBitmap(source, null, content, bitmapPaint)
-    buildPath()
-    linePaint.strokeWidth = 2 * density
-    canvas.drawPath(path, linePaint)
-    if (!rectangle) for (index in 0 until 4) drawEdgeGrip(canvas, index)
-    for (index in 0 until 4) canvas.drawCircle(viewX(index), viewY(index), CORNER_RADIUS * density, handlePaint)
-    drag?.takeIf { it.corner }?.let { drawMagnifier(canvas, source, it.index) }
+    val active = activeEdges()
+    drawOutline(canvas, 2 * density, active)
+    if (!rectangle) {
+      for (index in 0 until 4) drawEdgeGrip(canvas, index, if (active.covers(index)) activeGripPaint else gripPaint)
+    }
+    val moved = activeCorners()
+    for (index in 0 until 4) {
+      val paint = if (moved.covers(index)) activeHandlePaint else handlePaint
+      canvas.drawCircle(viewX(index), viewY(index), CORNER_RADIUS * density, paint)
+    }
+    drag?.takeIf { it.target == Target.CORNER }?.let { drawMagnifier(canvas, source, it.index, active) }
   }
+
+  /** The first edge a drag moves and how many follow it clockwise; empty without a drag or [activeEdgeColor]. */
+  private fun activeEdges(): IntRange {
+    val current = drag ?: return IntRange.EMPTY
+    if (activeEdgeColor == null || !current.moving) return IntRange.EMPTY
+    return when (current.target) {
+      Target.CORNER -> (current.index + 3).let { it until it + 2 }
+      Target.EDGE -> current.index..current.index
+      Target.CROP -> 0 until 4
+    }
+  }
+
+  /** The first corner a drag moves and how many follow it clockwise; empty without a drag or [activeEdgeColor]. */
+  private fun activeCorners(): IntRange {
+    val current = drag ?: return IntRange.EMPTY
+    if (activeEdgeColor == null || !current.moving) return IntRange.EMPTY
+    return when (current.target) {
+      Target.CORNER -> current.index..current.index
+      Target.EDGE -> current.index..current.index + 1
+      Target.CROP -> 0 until 4
+    }
+  }
+
+  /**
+   * The crop's outline at [width]: the [active] edges, numbered from 0 and wrapping, in the active paint and the rest in
+   * the base paint, each edge drawn once so a translucent color is not blended with the other.
+   */
+  private fun drawOutline(canvas: Canvas, width: Float, active: IntRange) {
+    val first = if (active.isEmpty()) 0 else active.last + 1
+    edgeRun(path, first, 4 - active.count())
+    linePaint.strokeWidth = width
+    canvas.drawPath(path, linePaint)
+    if (active.isEmpty()) return
+    edgeRun(activePath, active.first, active.count())
+    activeLinePaint.strokeWidth = width
+    canvas.drawPath(activePath, activeLinePaint)
+  }
+
+  /** Sets [target] to [count] edges clockwise from corner [first], closed when all four. */
+  private fun edgeRun(target: Path, first: Int, count: Int) {
+    target.rewind()
+    if (count == 0) return
+    target.moveTo(viewX(first % 4), viewY(first % 4))
+    for (edge in first until first + count) target.lineTo(viewX((edge + 1) % 4), viewY((edge + 1) % 4))
+    if (count == 4) target.close()
+  }
+
+  /** Whether this run of edges, wrapping past the last, includes [edge]. */
+  private fun IntRange.covers(edge: Int) = !isEmpty() && (edge - first).mod(4) < count()
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
       val source = bitmap ?: return false
       if (!fitContent(source)) return false
-      gesture = if (handleAt(event.x, event.y) == null) Gesture.VIEW else Gesture.HANDLE
+      gesture = if (handleAt(event.x, event.y) == null && !insideCrop(event.x, event.y)) Gesture.VIEW else Gesture.HANDLE
     }
-    // A rectangle crop never zooms; a touch away from its corners does nothing.
+    // A rectangle crop never zooms; a touch away from its corners and outside it does nothing.
     if (gesture == Gesture.VIEW && rectangle) return false
+    if (gesture == Gesture.HANDLE && drag?.target == Target.CROP) {
+      tapDetector.onTouchEvent(event)
+      // A second finger turns a whole-crop move into a pinch, returning the crop; a rectangle crop has no pinch.
+      if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && !rectangle) {
+        corners = drag!!.start
+        drag = null
+        removeCallbacks(hold)
+        gesture = Gesture.VIEW
+        pan(event)
+        scaleDetector.onTouchEvent(event)
+        invalidate()
+        return true
+      }
+    }
     if (gesture == Gesture.VIEW) {
       pan(event)
       scaleDetector.onTouchEvent(event)
@@ -189,7 +316,17 @@ internal class CropEditorView(context: Context) : View(context) {
     }
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
-        val handle = handleAt(event.x, event.y) ?: return false
+        val handle = handleAt(event.x, event.y)
+        if (handle == null) {
+          val start = corners.copyOf()
+          drag = Drag(Target.CROP, 0, event.getPointerId(0), event.x, event.y, start, start)
+          parent?.requestDisallowInterceptTouchEvent(true)
+          removeCallbacks(hold)
+          postDelayed(hold, GRAB_HOLD)
+          // The whole-crop drag shares the photo's double tap.
+          tapDetector.onTouchEvent(event)
+          return true
+        }
         // A handle press ends any tap sequence, so it never completes a double tap.
         val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
         tapDetector.onTouchEvent(cancel)
@@ -208,7 +345,8 @@ internal class CropEditorView(context: Context) : View(context) {
           )
         } ?: start
         corners = snapped
-        drag = Drag(corner, index, event.getPointerId(0), event.x, event.y, start, snapped)
+        val target = if (corner) Target.CORNER else Target.EDGE
+        drag = Drag(target, index, event.getPointerId(0), event.x, event.y, start, snapped)
         fingerX = event.x
         fingerY = event.y
         magnifierX = Float.NaN
@@ -222,17 +360,23 @@ internal class CropEditorView(context: Context) : View(context) {
         if (pointer < 0) return true
         fingerX = event.getX(pointer)
         fingerY = event.getY(pointer)
+        if (!current.moving) {
+          if (hypot(fingerX - current.downX, fingerY - current.downY) <= grabSlop) return true
+          current.moving = true
+        }
         val dx = (fingerX - current.downX) / content.width().toDouble()
         val dy = (fingerY - current.downY) / content.height().toDouble()
         val start = current.base
         val x = start[current.index * 2] + dx
         val y = start[current.index * 2 + 1] + dy
-        val next = if (current.corner && rectangle) {
-          CropCornerEditing.moveRectangleCorner(start, current.index, x, y)
-        } else if (current.corner) {
-          CropCornerEditing.moveCorner(start, current.index, x, y)
-        } else {
-          CropCornerEditing.moveEdge(start, current.index, dx, dy)
+        val next = when (current.target) {
+          Target.CORNER -> if (rectangle) {
+            CropCornerEditing.moveRectangleCorner(start, current.index, x, y)
+          } else {
+            CropCornerEditing.moveCorner(start, current.index, x, y)
+          }
+          Target.EDGE -> CropCornerEditing.moveEdge(start, current.index, dx, dy)
+          Target.CROP -> CropCornerEditing.translate(start, dx, dy)
         }
         // An invalid move keeps the last valid corners.
         if (next != null) corners = next
@@ -245,7 +389,7 @@ internal class CropEditorView(context: Context) : View(context) {
         return true
       }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-        drag?.let(::endDrag)
+        drag?.let { endDrag(it, lifted = event.actionMasked == MotionEvent.ACTION_UP) }
         return true
       }
     }
@@ -284,8 +428,11 @@ internal class CropEditorView(context: Context) : View(context) {
     parent?.requestDisallowInterceptTouchEvent(true)
   }
 
-  private fun endDrag(current: Drag) {
+  /** Ends [current]; a [lifted] double tap that never moved the crop fits the photo, a cancelled one does not. */
+  private fun endDrag(current: Drag, lifted: Boolean = true) {
     drag = null
+    removeCallbacks(hold)
+    if (lifted && current.doubleTapped && !current.moving) resetZoom()
     invalidate()
     if (!current.start.contentEquals(corners)) onCornersEdited?.invoke(corners.copyOf())
   }
@@ -301,7 +448,19 @@ internal class CropEditorView(context: Context) : View(context) {
     return null
   }
 
-  private fun drawEdgeGrip(canvas: Canvas, index: Int) {
+  /** Whether ([x], [y]) lies inside the crop's outline. */
+  private fun insideCrop(x: Float, y: Float): Boolean {
+    var inside = false
+    for (index in 0 until 4) {
+      val next = (index + 1) % 4
+      val ay = viewY(index)
+      val by = viewY(next)
+      if ((ay > y) != (by > y) && x < viewX(index) + (y - ay) / (by - ay) * (viewX(next) - viewX(index))) inside = !inside
+    }
+    return inside
+  }
+
+  private fun drawEdgeGrip(canvas: Canvas, index: Int, paint: Paint) {
     val next = (index + 1) % 4
     val angle = Math.toDegrees(atan2((viewY(next) - viewY(index)).toDouble(), (viewX(next) - viewX(index)).toDouble()))
     canvas.save()
@@ -309,11 +468,11 @@ internal class CropEditorView(context: Context) : View(context) {
     canvas.rotate(angle.toFloat())
     val halfWidth = GRIP_LENGTH / 2 * density
     val halfHeight = GRIP_THICKNESS / 2 * density
-    canvas.drawRoundRect(-halfWidth, -halfHeight, halfWidth, halfHeight, halfHeight, halfHeight, gripPaint)
+    canvas.drawRoundRect(-halfWidth, -halfHeight, halfWidth, halfHeight, halfHeight, halfHeight, paint)
     canvas.restore()
   }
 
-  private fun drawMagnifier(canvas: Canvas, source: Bitmap, index: Int) {
+  private fun drawMagnifier(canvas: Canvas, source: Bitmap, index: Int, active: IntRange) {
     val radius = MAGNIFIER_SIZE / 2 * density
     val margin = MAGNIFIER_MARGIN * density
     val offset = (FINGER_CLEARANCE + MAGNIFIER_SIZE / 2) * density
@@ -347,8 +506,7 @@ internal class CropEditorView(context: Context) : View(context) {
     canvas.scale(magnification, magnification)
     canvas.translate(-pointX, -pointY)
     canvas.drawBitmap(source, null, content, bitmapPaint)
-    linePaint.strokeWidth = 2 * density / magnification
-    canvas.drawPath(path, linePaint)
+    drawOutline(canvas, 2 * density / magnification, active)
     canvas.restore()
     canvas.drawCircle(magnifierX, magnifierY, radius, borderPaint)
     val arm = CROSSHAIR / 2 * density
@@ -375,13 +533,6 @@ internal class CropEditorView(context: Context) : View(context) {
     return true
   }
 
-  private fun buildPath() {
-    path.rewind()
-    path.moveTo(viewX(0), viewY(0))
-    for (index in 1 until 4) path.lineTo(viewX(index), viewY(index))
-    path.close()
-  }
-
   private fun normalizedX(x: Float) = ((x - content.left) / content.width()).toDouble()
   private fun normalizedY(y: Float) = ((y - content.top) / content.height()).toDouble()
   private fun viewX(index: Int) = content.left + corners[index * 2].toFloat() * content.width()
@@ -389,8 +540,8 @@ internal class CropEditorView(context: Context) : View(context) {
   private fun midX(index: Int) = (viewX(index) + viewX((index + 1) % 4)) / 2
   private fun midY(index: Int) = (viewY(index) + viewY((index + 1) % 4)) / 2
 
-  private companion object {
-    val COLOR = Color.parseColor("#38D6A8")
+  companion object {
+    val DEFAULT_COLOR = Color.parseColor("#38D6A8")
     val CROSSHAIR_COLOR = Color.parseColor("#FF3B30")
     // Sizes in dp. Touch reach gives 44 dp targets; the visible handle stays on the actual coordinate.
     const val TOUCH_RADIUS = 22f
@@ -410,5 +561,9 @@ internal class CropEditorView(context: Context) : View(context) {
     const val GLIDE_MS = 70.0
     /** Largest scale over the contain fit. */
     const val MAX_ZOOM = 5f
+    /** A finger inside the crop moves it once it travels this far, in dp, or is held for [GRAB_HOLD]. */
+    const val GRAB_SLOP = 5f
+    /** In milliseconds. */
+    const val GRAB_HOLD = 100L
   }
 }

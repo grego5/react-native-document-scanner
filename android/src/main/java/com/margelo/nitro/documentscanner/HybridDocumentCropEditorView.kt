@@ -47,6 +47,8 @@ open class HybridDocumentCropEditorView(
     set(value) { if (field !== value) reportedPreset = null; field = value }
   override var filter: DocumentFilter? = null
   override var rectangle: Boolean? = null
+  override var edgeColor: Double? = null
+  override var activeEdgeColor: Double? = null
   override var onLoad: ((width: Double, height: Double) -> Unit)? = null
   override var onError: ((failure: ScannerFailure) -> Unit)? = null
 
@@ -65,6 +67,8 @@ open class HybridDocumentCropEditorView(
     val state = (session as? HybridScanSession)?.state
     // The mode first, so a new page's saved crop is not squared by the previous page's mode.
     editor.rectangle = rectangle == true
+    editor.edgeColor = edgeColor?.toLong()?.toInt() ?: CropEditorView.DEFAULT_COLOR
+    editor.activeEdgeColor = activeEdgeColor?.toLong()?.toInt()
     if (state !== boundState || pageId != boundId) {
       binding?.close()
       source?.close(); source = null

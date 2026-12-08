@@ -2,13 +2,15 @@ import QuartzCore
 import UIKit
 
 /// Shows a contain-fitted upright photo with its crop, and edits the crop by touch: corners
-/// move alone, edges move both of their corners. While a corner is dragged, a magnifier
-/// floats above the finger, or beside it on the side away from the nearer left or right
-/// edge when there is no room above, gliding between the two. Two fingers that start away
-/// from the handles pinch and pan the photo, up to `maxZoom`, and a double tap fits it
-/// again; handles keep their size on screen. What a touch sequence does is chosen by where
-/// its first finger lands. The photo and overlays are layers, so a drag only moves them.
-/// Main only.
+/// move alone, edges move both of their corners, and one finger inside the crop, away from
+/// the handles, moves the whole crop once it passes `grabSlop` or is held for `holdDuration`. While a corner is dragged, a
+/// magnifier floats above the finger, or beside it on the side away from the nearer left or
+/// right edge when there is no room above, gliding between the two. Two fingers that start
+/// away from the handles pinch and pan the photo, up to `maxZoom`, a second finger
+/// abandoning a whole-crop move, and a double tap fits it again; handles keep their size on
+/// screen. The edges and corners a drag moves are drawn in `activeEdgeColor` when set. What a touch
+/// sequence does is chosen by where its first finger lands. The photo and overlays are
+/// layers, so a drag only moves them. Main only.
 @MainActor
 final class CropEditorView: UIView {
   typealias Touch = AnyHashable
@@ -37,8 +39,11 @@ final class CropEditorView: UIView {
   /// A touch that moves further than this, or stays down longer, is not a tap.
   static let tapSlop: CGFloat = 8
   static let tapDuration: TimeInterval = 0.5
+  /// A finger inside the crop moves it once it travels this far or is held this long.
+  static let grabSlop: CGFloat = 5
+  static let holdDuration: TimeInterval = 0.1
 
-  private static let color = CGColor(srgbRed: 0x38 / 255.0, green: 0xD6 / 255.0, blue: 0xA8 / 255.0, alpha: 1)
+  static let defaultColor = CGColor(srgbRed: 0x38 / 255.0, green: 0xD6 / 255.0, blue: 0xA8 / 255.0, alpha: 1)
   private static let crosshairColor = CGColor(srgbRed: 1, green: 0x3B / 255.0, blue: 0x30 / 255.0, alpha: 1)
 
   /// Called with the edited corners when a drag that changed it ends.
@@ -59,9 +64,9 @@ final class CropEditorView: UIView {
     }
   }
 
-  /// Keeps the crop an upright rectangle: only its corners move, the opposite corner fixed,
-  /// with no edge handles and no pinch, pan or double-tap zoom. Turning it on fits the photo
-  /// and squares the crop to its bounding rectangle.
+  /// Keeps the crop an upright rectangle: its corners move with the opposite corner fixed,
+  /// and the whole crop moves, with no edge handles and no pinch, pan or double-tap zoom.
+  /// Turning it on fits the photo and squares the crop to its bounding rectangle.
   var rectangle = false {
     didSet {
       guard rectangle != oldValue else { return }
@@ -71,6 +76,23 @@ final class CropEditorView: UIView {
         zoom = 1
         pan = .zero
       }
+      update()
+    }
+  }
+
+  /// The color of the edges and handles.
+  var edgeColor: CGColor = CropEditorView.defaultColor {
+    didSet {
+      for shape in [outline, handles, magnifiedOutline] { shape.strokeColor = edgeColor }
+      grips.fillColor = edgeColor
+    }
+  }
+
+  /// The color of the edges and corner handles a drag moves; nil keeps `edgeColor`.
+  var activeEdgeColor: CGColor? {
+    didSet {
+      for shape in [activeOutline, activeHandles, magnifiedActiveOutline] { shape.strokeColor = activeEdgeColor }
+      activeGrips.fillColor = activeEdgeColor
       update()
     }
   }
@@ -91,17 +113,29 @@ final class CropEditorView: UIView {
   let outline = CAShapeLayer()
   let handles = CAShapeLayer()
   let grips = CAShapeLayer()
+  let activeOutline = CAShapeLayer()
+  let activeGrips = CAShapeLayer()
+  let activeHandles = CAShapeLayer()
   private let magnifiedOutline = CAShapeLayer()
+  private let magnifiedActiveOutline = CAShapeLayer()
   private let crosshairs = CAShapeLayer()
 
-  /// `start` is the corners before the touch, `base` the corners after snapping the handle under the finger.
+  /// What a drag moves: one corner, one edge, or the whole crop.
+  private enum Target { case corner, edge, crop }
+
+  /// `start` is the corners before the touch, `base` the corners after snapping the handle
+  /// under the finger. A whole-crop drag moves once the finger passes `grabSlop` or is held for
+  /// `holdDuration`.
   private struct Drag {
-    let corner: Bool
+    let target: Target
     let index: Int
     let touch: Touch
     let down: CGPoint
     let start: CornerCoordinates
     let base: CornerCoordinates
+    var moving: Bool
+    /// The sequence's second tap landed on this drag; it fits the photo if the crop never moved.
+    var doubleTapped = false
   }
 
   private enum Gesture { case handle, view }
@@ -122,6 +156,8 @@ final class CropEditorView: UIView {
   private var magnifierCenter: CGPoint?
   private var lastFrame: TimeInterval = 0
   private var link: CADisplayLink?
+  /// Calls `holdElapsed` for a whole-crop drag that has not moved yet.
+  private var hold: DispatchWorkItem?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -130,14 +166,15 @@ final class CropEditorView: UIView {
     imageView.contentMode = .scaleToFill
     imageView.isHidden = true
     addSubview(imageView)
-    for shape in [outline, handles, magnifiedOutline] {
-      shape.strokeColor = Self.color
+    for shape in [outline, handles, magnifiedOutline, activeOutline, activeHandles, magnifiedActiveOutline] {
+      shape.strokeColor = Self.defaultColor
       shape.fillColor = nil
       shape.lineWidth = 2
       shape.lineJoin = .round
+      shape.lineCap = .round
     }
-    grips.fillColor = Self.color
-    for shape in [outline, grips, handles] {
+    grips.fillColor = Self.defaultColor
+    for shape in [outline, activeOutline, grips, activeGrips, handles, activeHandles] {
       shape.isHidden = true
       layer.addSublayer(shape)
     }
@@ -153,6 +190,7 @@ final class CropEditorView: UIView {
     magnifiedImage.contentsGravity = .resize
     magnifier.layer.addSublayer(magnifiedImage)
     magnifier.layer.addSublayer(magnifiedOutline)
+    magnifier.layer.addSublayer(magnifiedActiveOutline)
     let arm = Self.crosshair / 2
     let lines = CGMutablePath()
     lines.move(to: CGPoint(x: size / 2 - arm, y: size / 2))
@@ -224,8 +262,8 @@ final class CropEditorView: UIView {
   func touchDown(_ id: Touch, at point: CGPoint, time: TimeInterval) {
     if touches.isEmpty {
       active = image != nil && layoutContent()
-      if active { gesture = handle(at: point) == nil ? .view : .handle }
-      // A rectangle crop never zooms; a touch away from its corners does nothing.
+      if active { gesture = handle(at: point) == nil && !insideCrop(point) ? .view : .handle }
+      // A rectangle crop never zooms; a touch away from its corners and outside it does nothing.
       if active, rectangle, gesture == .view { active = false }
     }
     touches[id] = point
@@ -247,8 +285,34 @@ final class CropEditorView: UIView {
       }
       focus = measure()
     case .handle:
-      // Further fingers on a handle drag are ignored.
-      guard touches.count == 1, let grabbed = handle(at: point) else { return }
+      if touches.count > 1 {
+        // A second finger turns a whole-crop move into a pinch, returning the crop; a rectangle
+        // crop has no pinch. Further fingers on a handle drag are ignored.
+        guard let current = drag, current.target == .crop, !rectangle else { return }
+        corners = current.start
+        drag = nil
+        cancelHold()
+        gesture = .view
+        tap = nil
+        lastTap = nil
+        focus = measure()
+        update()
+        return
+      }
+      guard let grabbed = handle(at: point) else {
+        drag = Drag(target: .crop, index: 0, touch: id, down: point, start: corners, base: corners, moving: false)
+        // The whole-crop drag shares the photo's double tap: a second tap fits the photo if it
+        // lifts without moving the crop.
+        if let last = lastTap, time - last.time <= Self.doubleTapInterval, distance(last.point, point) <= Self.doubleTapSlop {
+          drag?.doubleTapped = true
+        }
+        lastTap = nil
+        tap = (point, time, false)
+        let task = DispatchWorkItem { [weak self] in self?.holdElapsed() }
+        hold = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDuration, execute: task)
+        return
+      }
       let isCorner = grabbed.corner, index = grabbed.index
       // A handle press ends any tap sequence, so it never completes a double tap.
       lastTap = nil
@@ -266,7 +330,8 @@ final class CropEditorView: UIView {
                                            dy: Double((point.y - middle.y) / content.height))
       }
       corners = snapped ?? start
-      drag = Drag(corner: isCorner, index: index, touch: id, down: point, start: start, base: corners)
+      drag = Drag(target: isCorner ? .corner : .edge, index: index, touch: id, down: point, start: start, base: corners,
+                  moving: true)
       finger = point
       magnifierCenter = nil
       if isCorner { startGlide() }
@@ -302,17 +367,24 @@ final class CropEditorView: UIView {
     case .handle:
       guard let current = drag, let point = positions[current.touch], !content.isEmpty else { return }
       finger = point
+      if !current.moving {
+        guard distance(point, current.down) > Self.grabSlop else { return }
+        drag?.moving = true
+      }
       let dx = Double((point.x - current.down.x) / content.width)
       let dy = Double((point.y - current.down.y) / content.height)
       let base = current.base
       let x = base[current.index * 2] + dx, y = base[current.index * 2 + 1] + dy
       let next: CornerCoordinates?
-      if current.corner && rectangle { next = CropCornerEditing.moveRectangleCorner(base, current.index, x: x, y: y) }
-      else if current.corner { next = CropCornerEditing.moveCorner(base, current.index, x: x, y: y) }
-      else { next = CropCornerEditing.moveEdge(base, current.index, dx: dx, dy: dy) }
+      switch current.target {
+      case .corner where rectangle: next = CropCornerEditing.moveRectangleCorner(base, current.index, x: x, y: y)
+      case .corner: next = CropCornerEditing.moveCorner(base, current.index, x: x, y: y)
+      case .edge: next = CropCornerEditing.moveEdge(base, current.index, dx: dx, dy: dy)
+      case .crop: next = CropCornerEditing.translate(base, dx: dx, dy: dy)
+      }
       // An invalid move keeps the last valid corners.
       if let next { corners = next }
-      if current.corner { startGlide() }
+      if current.target == .corner { startGlide() }
       update()
     }
   }
@@ -331,8 +403,26 @@ final class CropEditorView: UIView {
         tap = nil
       }
     case .handle:
-      if let current = drag, current.touch == id { endDrag(current) }
+      guard let current = drag, current.touch == id else { return }
+      if current.target == .crop, !current.moving, !cancelled, let down = tap, time - down.time <= Self.tapDuration {
+        if current.doubleTapped { resetZoom() } else { lastTap = (point, time) }
+      }
+      tap = nil
+      endDrag(current)
     }
+  }
+
+  /// Starts a held whole-crop drag that has not moved yet, so the crop follows the finger from here.
+  func holdElapsed() {
+    hold = nil
+    guard let current = drag, current.target == .crop, !current.moving else { return }
+    drag?.moving = true
+    update()
+  }
+
+  private func cancelHold() {
+    hold?.cancel()
+    hold = nil
   }
 
   /// Ignores the rest of the touch sequence in progress. A drag is abandoned: its corners
@@ -342,6 +432,7 @@ final class CropEditorView: UIView {
     tap = nil
     lastTap = nil
     focus = nil
+    cancelHold()
     if let current = drag {
       drag = nil
       corners = current.start
@@ -351,6 +442,7 @@ final class CropEditorView: UIView {
 
   private func endDrag(_ current: Drag) {
     drag = nil
+    cancelHold()
     stopGlide()
     update()
     if current.start != corners { onCornersEdited?(corners) }
@@ -364,6 +456,38 @@ final class CropEditorView: UIView {
     let edges = (0..<4).min { distance(edgeMiddle($0), point) < distance(edgeMiddle($1), point) }!
     if distance(edgeMiddle(edges), point) <= Self.touchRadius { return (false, edges) }
     return nil
+  }
+
+  /// Whether `point` lies inside the crop's outline.
+  private func insideCrop(_ point: CGPoint) -> Bool {
+    var inside = false
+    for index in 0..<4 {
+      let a = corner(index), b = corner((index + 1) % 4)
+      if (a.y > point.y) != (b.y > point.y), point.x < a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+        inside.toggle()
+      }
+    }
+    return inside
+  }
+
+  /// The first edge a drag moves and how many follow it clockwise; empty without a drag or `activeEdgeColor`.
+  private func activeEdges() -> Range<Int> {
+    guard let drag, drag.moving, activeEdgeColor != nil else { return 0..<0 }
+    switch drag.target {
+    case .corner: return (drag.index + 3)..<(drag.index + 5)
+    case .edge: return drag.index..<(drag.index + 1)
+    case .crop: return 0..<4
+    }
+  }
+
+  /// The first corner a drag moves and how many follow it clockwise; empty without a drag or `activeEdgeColor`.
+  private func activeCorners() -> Range<Int> {
+    guard let drag, drag.moving, activeEdgeColor != nil else { return 0..<0 }
+    switch drag.target {
+    case .corner: return drag.index..<(drag.index + 1)
+    case .edge: return drag.index..<(drag.index + 2)
+    case .crop: return 0..<4
+    }
   }
 
   private func measure() -> (center: CGPoint, span: CGFloat)? {
@@ -388,7 +512,7 @@ final class CropEditorView: UIView {
       update()
       onDetach?()
     } else {
-      if drag?.corner == true { startGlide() }
+      if drag?.target == .corner { startGlide() }
       onAttach?()
     }
   }
@@ -422,33 +546,44 @@ final class CropEditorView: UIView {
     defer { CATransaction.commit() }
     guard layoutContent() else {
       imageView.isHidden = true
-      for shape in [outline, grips, handles] { shape.isHidden = true }
+      for shape in [outline, activeOutline, grips, activeGrips, handles, activeHandles] { shape.isHidden = true }
       magnifier.isHidden = true
       return
     }
     imageView.isHidden = false
     imageView.frame = content
-    let path = cornersPath()
+    // Each edge is drawn once, in its own color, so a translucent color is not blended with the other.
+    let edges = activeEdges()
+    let path = edgeRun(from: edges.isEmpty ? 0 : edges.upperBound, count: 4 - edges.count)
     outline.path = path
+    let activePath = edgeRun(from: edges.lowerBound, count: edges.count)
+    activeOutline.path = activePath
+    let moved = activeCorners()
     let circles = CGMutablePath()
+    let activeCircles = CGMutablePath()
     let gripShapes = CGMutablePath()
+    let activeGripShapes = CGMutablePath()
     let radius = Self.cornerRadius
     for index in 0..<4 {
       let point = corner(index)
-      circles.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+      let held = !moved.isEmpty && ((index - moved.lowerBound) % 4 + 4) % 4 < moved.count
+      (held ? activeCircles : circles).addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
       if !rectangle {
         let next = corner((index + 1) % 4)
         let middle = CGPoint(x: (point.x + next.x) / 2, y: (point.y + next.y) / 2)
         let turn = CGAffineTransform(translationX: middle.x, y: middle.y)
           .rotated(by: atan2(next.y - point.y, next.x - point.x))
-        gripShapes.addPath(Self.gripPath, transform: turn)
+        let covered = !edges.isEmpty && ((index - edges.lowerBound) % 4 + 4) % 4 < edges.count
+        (covered ? activeGripShapes : gripShapes).addPath(Self.gripPath, transform: turn)
       }
     }
     handles.path = circles
+    activeHandles.path = activeCircles
     grips.path = gripShapes
-    for shape in [outline, grips, handles] { shape.isHidden = false }
-    if let drag, drag.corner {
-      placeMagnifier(drag.index, path: path, now: CACurrentMediaTime())
+    activeGrips.path = activeGripShapes
+    for shape in [outline, activeOutline, grips, activeGrips, handles, activeHandles] { shape.isHidden = false }
+    if let drag, drag.target == .corner {
+      placeMagnifier(drag.index, path: path, activePath: activePath, now: CACurrentMediaTime())
       magnifier.isHidden = false
     } else {
       magnifier.isHidden = true
@@ -456,10 +591,12 @@ final class CropEditorView: UIView {
     }
   }
 
-  private func cornersPath() -> CGPath {
+  /// `count` edges clockwise from corner `first`, closed when all four.
+  private func edgeRun(from first: Int, count: Int) -> CGPath {
     let path = CGMutablePath()
-    path.addLines(between: (0..<4).map(corner))
-    path.closeSubpath()
+    guard count > 0 else { return path }
+    path.addLines(between: (first...first + count).map { corner($0 % 4) })
+    if count == 4 { path.closeSubpath() }
     return path
   }
 
@@ -474,7 +611,7 @@ final class CropEditorView: UIView {
                    y: min(max(above ? finger.y - offset : finger.y, low), bounds.height - low))
   }
 
-  private func placeMagnifier(_ index: Int, path: CGPath, now: TimeInterval) {
+  private func placeMagnifier(_ index: Int, path: CGPath, activePath: CGPath, now: TimeInterval) {
     let radius = Self.magnifierSize / 2
     let target = magnifierTarget()
     var center = target
@@ -492,10 +629,11 @@ final class CropEditorView: UIView {
                                   width: content.width * scale, height: content.height * scale)
     var transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: radius - point.x * scale, ty: radius - point.y * scale)
     magnifiedOutline.path = path.copy(using: &transform)
+    magnifiedActiveOutline.path = activePath.copy(using: &transform)
   }
 
   private func updateMagnifierGlide(now: TimeInterval) {
-    guard let drag, drag.corner, !magnifier.isHidden else {
+    guard let drag, drag.target == .corner, !magnifier.isHidden else {
       stopGlide()
       return
     }

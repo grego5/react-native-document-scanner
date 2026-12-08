@@ -13,7 +13,7 @@ import { usePhotoActions } from '../hooks/usePhotoActions';
 import { cyclePhotoMark, diagnosticsAvailable, photoMark } from '../lib/diagnostics';
 import { errorMessage } from '../lib/errorMessage';
 import { MAX_PAGES, type PageReview } from '../lib/scanSession';
-import { styles } from '../styles';
+import { colors, styles } from '../styles';
 import { ExportSheet } from './ExportSheet';
 import { PageStrip } from './PageStrip';
 import { SheetModal } from './SheetModal';
@@ -346,6 +346,8 @@ function CropMode({
           session={session.native}
           pageId={pageId}
           rectangle={rectangle}
+          edgeColor={colors.cropEdge}
+          activeEdgeColor={colors.cropActiveEdge}
           ref={editor}
           onError={(error) =>
             Alert.alert(

@@ -37,6 +37,8 @@ final class HybridDocumentCropEditorView: HybridDocumentCropEditorViewSpec, @unc
   var pageId: String = ""
   var filter: DocumentFilter? = nil
   var rectangle: Bool? = nil
+  var edgeColor: Double? = nil
+  var activeEdgeColor: Double? = nil
   /// A new listener hears the current classification.
   var onPresetChange: ((_ preset: CropDraftPreset) -> Void)? = nil { didSet { reportedPreset = nil } }
   var onLoad: ((_ width: Double, _ height: Double) -> Void)? = nil
@@ -69,6 +71,9 @@ final class HybridDocumentCropEditorView: HybridDocumentCropEditorViewSpec, @unc
       let state = (session as? HybridScanSession)?.state
       // The mode first, so a new page's saved crop is not squared by the previous page's mode.
       editor.rectangle = rectangle == true
+      editor.edgeColor = argbColor(edgeColor) ?? CropEditorView.defaultColor
+      let active = argbColor(activeEdgeColor)
+      if active != editor.activeEdgeColor { editor.activeEdgeColor = active }
       if !bound || state !== boundState || pageId != boundId {
         bound = true
         binding?.close()
@@ -257,4 +262,12 @@ final class HybridDocumentCropEditorView: HybridDocumentCropEditorViewSpec, @unc
       }
     }
   }
+}
+
+/// An ARGB number as a color; nil when unset or not finite.
+private func argbColor(_ value: Double?) -> CGColor? {
+  guard let value, value.isFinite else { return nil }
+  let argb = UInt32(truncatingIfNeeded: Int64(value))
+  return CGColor(srgbRed: CGFloat((argb >> 16) & 0xFF) / 255, green: CGFloat((argb >> 8) & 0xFF) / 255,
+                 blue: CGFloat(argb & 0xFF) / 255, alpha: CGFloat((argb >> 24) & 0xFF) / 255)
 }

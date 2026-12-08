@@ -12,6 +12,16 @@ internal object CropCornerEditing {
     NativeGeometry.move(corners, index, dx, dy, edge = true)
   fun isValid(corners: DoubleArray): Boolean = NativeGeometry.validCrop(corners)
 
+  /** Every corner moved by ([dx], [dy]), shortened along each axis so the crop stays in the frame; the shape is kept. */
+  fun translate(corners: DoubleArray, dx: Double, dy: Double): DoubleArray {
+    val xs = doubleArrayOf(corners[0], corners[2], corners[4], corners[6])
+    val ys = doubleArrayOf(corners[1], corners[3], corners[5], corners[7])
+    // A crop already past an edge may not move further out, but is never pulled in.
+    val x = dx.coerceIn(minOf(0.0, -xs.min()), maxOf(0.0, 1.0 - xs.max()))
+    val y = dy.coerceIn(minOf(0.0, -ys.min()), maxOf(0.0, 1.0 - ys.max()))
+    return DoubleArray(8) { corners[it] + if (it % 2 == 0) x else y }
+  }
+
   /** The upright rectangle bounding [corners], clamped to the frame. */
   fun boundingRectangle(corners: DoubleArray): DoubleArray {
     val xs = doubleArrayOf(corners[0], corners[2], corners[4], corners[6]).map { it.coerceIn(0.0, 1.0) }

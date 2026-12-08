@@ -58,6 +58,10 @@ namespace margelo::nitro::documentscanner {
     void setFilter(std::optional<DocumentFilter> filter) override;
     std::optional<bool> getRectangle() override;
     void setRectangle(std::optional<bool> rectangle) override;
+    std::optional<double> getEdgeColor() override;
+    void setEdgeColor(std::optional<double> edgeColor) override;
+    std::optional<double> getActiveEdgeColor() override;
+    void setActiveEdgeColor(std::optional<double> activeEdgeColor) override;
     std::optional<std::function<void(CropDraftPreset /* preset */)>> getOnPresetChange() override;
     void setOnPresetChange(const std::optional<std::function<void(CropDraftPreset /* preset */)>>& onPresetChange) override;
     std::optional<std::function<void(double /* width */, double /* height */)>> getOnLoad() override;

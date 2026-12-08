@@ -14,6 +14,8 @@ public protocol HybridDocumentCropEditorViewSpec_protocol: HybridObject, HybridV
   var pageId: String { get set }
   var filter: DocumentFilter? { get set }
   var rectangle: Bool? { get set }
+  var edgeColor: Double? { get set }
+  var activeEdgeColor: Double? { get set }
   var onPresetChange: ((_ preset: CropDraftPreset) -> Void)? { get set }
   var onLoad: ((_ width: Double, _ height: Double) -> Void)? { get set }
   var onError: ((_ failure: ScannerFailure) -> Void)? { get set }
