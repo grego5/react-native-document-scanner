@@ -29,6 +29,12 @@ namespace margelo::nitro::documentscanner { struct ScanSessionSnapshot; }
 namespace margelo::nitro::documentscanner { struct ScanSessionObservation; }
 // Forward declaration of `ScanSessionChange` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
+// Forward declaration of `PageTextScanHandle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanHandle; }
+// Forward declaration of `PageTextScanOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanOptions; }
+// Forward declaration of `PageTextScanProgress` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanProgress; }
 
 #include <string>
 #include "ScannerFailure.hpp"
@@ -44,6 +50,9 @@ namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
 #include "ScanSessionObservation.hpp"
 #include "ScanSessionChange.hpp"
 #include <functional>
+#include "PageTextScanHandle.hpp"
+#include "PageTextScanOptions.hpp"
+#include "PageTextScanProgress.hpp"
 
 namespace margelo::nitro::documentscanner {
 
@@ -89,6 +98,7 @@ namespace margelo::nitro::documentscanner {
       virtual std::shared_ptr<Promise<std::variant<bool, ScannerFailure>>> closeResult() = 0;
       virtual ScanSessionSnapshot getSession() = 0;
       virtual std::variant<ScanSessionObservation, ScannerFailure> observeResult(const std::function<void(const ScanSessionChange& /* change */)>& onChange) = 0;
+      virtual std::variant<PageTextScanHandle, ScannerFailure> readPageTextResult(const std::string& pageId, const std::optional<PageTextScanOptions>& options, const std::function<void(const PageTextScanProgress& /* progress */)>& onProgress) = 0;
 
     protected:
       // Hybrid Setup

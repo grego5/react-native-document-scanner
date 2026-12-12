@@ -2,6 +2,8 @@ import type { HybridObject } from 'react-native-nitro-modules'
 import type { DocumentAnalysis, DocumentFilter, DocumentCorners, DocumentRenderOptions, ImageFit } from './DocumentScannerProcessor.nitro'
 import type { ScannerFailure } from './ScannerFailure'
 import type { ImageCorrectionOptions, ImageOutputOptions } from './DocumentScannerCamera.nitro'
+import type { TextWord } from './TextCamera.nitro'
+import type { TextRecognitionOptions } from './TextSession.nitro'
 
 /** PDF placement/encoding options; source pages are supplied as session IDs separately. */
 export interface SessionPdfOptions {
@@ -83,6 +85,41 @@ export interface ScanSessionObservation {
   readonly unsubscribe: () => void
 }
 
+/** Options for banded full-page OCR via `ScanSession.readPageText`. */
+export interface PageTextScanOptions {
+  /** When true, each recognized word includes per-character boxes and confidences; default false. */
+  includeCharacters?: boolean
+  /** Recognizer options as for `createTextSession`; default Latin on Android and Vision's defaults on iOS. */
+  recognition?: TextRecognitionOptions
+}
+
+/** Vertical band of a page, as fractions of page height in [0, 1]. */
+export interface PageTextBand {
+  readonly y: number
+  readonly height: number
+}
+
+/** Progress event from a banded full-page OCR scan; emitted as each band starts and completes. */
+export interface PageTextScanProgress {
+  readonly pageId: string
+  readonly revision: number
+  /** Current band being read or just completed, for animating the scan position. */
+  readonly band: PageTextBand
+  /** Fraction of the page height completed so far, in [0, 1]. */
+  readonly progress: number
+  /** Newly finalized words from this band in normalized [0, 1] full-page coordinates; empty on band-start events. */
+  readonly words: TextWord[]
+  /** True on the final event, once the whole page has been scanned or the scan failed. */
+  readonly done: boolean
+  /** Set on the final event when the scan failed; words reported before it stay valid. */
+  readonly failure?: ScannerFailure
+}
+
+/** Handle to stop an in-flight full-page OCR scan; `cancel` is idempotent. */
+export interface PageTextScanHandle {
+  readonly cancel: () => void
+}
+
 /** Raw result transport. Public operations translate ScannerFailure to ScannerError. */
 export interface ScanSession extends HybridObject<{ ios: 'swift'; android: 'kotlin' }> {
   createPdfResult(pageIds: string[] | undefined, options: SessionPdfOptions): Promise<string | ScannerFailure>
@@ -105,4 +142,9 @@ export interface ScanSession extends HybridObject<{ ios: 'swift'; android: 'kotl
   closeResult(): Promise<boolean | ScannerFailure>
   getSession(): ScanSessionSnapshot
   observeResult(onChange: (change: ScanSessionChange) => void): ScanSessionObservation | ScannerFailure
+  readPageTextResult(
+    pageId: string,
+    options: PageTextScanOptions | undefined,
+    onProgress: (progress: PageTextScanProgress) => void,
+  ): PageTextScanHandle | ScannerFailure
 }

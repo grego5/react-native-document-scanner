@@ -28,8 +28,20 @@ namespace margelo::nitro::documentscanner {
       prototype.registerHybridSetter("onPageChange", &HybridImagePagerViewSpec::setOnPageChange);
       prototype.registerHybridGetter("onLoad", &HybridImagePagerViewSpec::getOnLoad);
       prototype.registerHybridSetter("onLoad", &HybridImagePagerViewSpec::setOnLoad);
+      prototype.registerHybridGetter("textReading", &HybridImagePagerViewSpec::getTextReading);
+      prototype.registerHybridSetter("textReading", &HybridImagePagerViewSpec::setTextReading);
+      prototype.registerHybridGetter("onTextRead", &HybridImagePagerViewSpec::getOnTextRead);
+      prototype.registerHybridSetter("onTextRead", &HybridImagePagerViewSpec::setOnTextRead);
+      prototype.registerHybridGetter("onTap", &HybridImagePagerViewSpec::getOnTap);
+      prototype.registerHybridSetter("onTap", &HybridImagePagerViewSpec::setOnTap);
+      prototype.registerHybridGetter("onLongPressDrag", &HybridImagePagerViewSpec::getOnLongPressDrag);
+      prototype.registerHybridSetter("onLongPressDrag", &HybridImagePagerViewSpec::setOnLongPressDrag);
       prototype.registerHybridGetter("onError", &HybridImagePagerViewSpec::getOnError);
       prototype.registerHybridSetter("onError", &HybridImagePagerViewSpec::setOnError);
+      prototype.registerHybridMethod("startTextReading", &HybridImagePagerViewSpec::startTextReading);
+      prototype.registerHybridMethod("stopTextReading", &HybridImagePagerViewSpec::stopTextReading);
+      prototype.registerHybridMethod("focusRegion", &HybridImagePagerViewSpec::focusRegion);
+      prototype.registerHybridMethod("getImageFrame", &HybridImagePagerViewSpec::getImageFrame);
     });
   }
 

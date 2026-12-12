@@ -17,8 +17,18 @@
 namespace margelo::nitro::documentscanner { class HybridScanSessionSpec; }
 // Forward declaration of `ImagePagerDirection` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ImagePagerDirection; }
+// Forward declaration of `TextReadingOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextReadingOptions; }
+// Forward declaration of `PageTextRead` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextRead; }
+// Forward declaration of `LongPressDragPhase` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class LongPressDragPhase; }
 // Forward declaration of `ScannerFailure` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ScannerFailure; }
+// Forward declaration of `TextRegion` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRegion; }
+// Forward declaration of `ImageFrame` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct ImageFrame; }
 
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
@@ -27,7 +37,12 @@ namespace margelo::nitro::documentscanner { struct ScannerFailure; }
 #include <optional>
 #include "ImagePagerDirection.hpp"
 #include <functional>
+#include "TextReadingOptions.hpp"
+#include "PageTextRead.hpp"
+#include "LongPressDragPhase.hpp"
 #include "ScannerFailure.hpp"
+#include "TextRegion.hpp"
+#include "ImageFrame.hpp"
 
 namespace margelo::nitro::documentscanner {
 
@@ -70,12 +85,23 @@ namespace margelo::nitro::documentscanner {
       virtual void setOnPageChange(const std::optional<std::function<void(const std::string& /* pageId */)>>& onPageChange) = 0;
       virtual std::optional<std::function<void(const std::string& /* pageId */)>> getOnLoad() = 0;
       virtual void setOnLoad(const std::optional<std::function<void(const std::string& /* pageId */)>>& onLoad) = 0;
+      virtual std::optional<TextReadingOptions> getTextReading() = 0;
+      virtual void setTextReading(const std::optional<TextReadingOptions>& textReading) = 0;
+      virtual std::optional<std::function<void(const PageTextRead& /* read */)>> getOnTextRead() = 0;
+      virtual void setOnTextRead(const std::optional<std::function<void(const PageTextRead& /* read */)>>& onTextRead) = 0;
+      virtual std::optional<std::function<void(double /* x */, double /* y */)>> getOnTap() = 0;
+      virtual void setOnTap(const std::optional<std::function<void(double /* x */, double /* y */)>>& onTap) = 0;
+      virtual std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>> getOnLongPressDrag() = 0;
+      virtual void setOnLongPressDrag(const std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>& onLongPressDrag) = 0;
       virtual std::optional<std::function<void(const ScannerFailure& /* failure */)>> getOnError() = 0;
       virtual void setOnError(const std::optional<std::function<void(const ScannerFailure& /* failure */)>>& onError) = 0;
 
     public:
       // Methods
-      
+      virtual void startTextReading() = 0;
+      virtual void stopTextReading() = 0;
+      virtual void focusRegion(const TextRegion& region) = 0;
+      virtual std::optional<ImageFrame> getImageFrame() = 0;
 
     protected:
       // Hybrid Setup

@@ -3,9 +3,26 @@ import { nativeProcessor } from './Processor';
 import { ScannerError, scannerOperation, scannerValue, unwrapScannerResult } from './ScannerError';
 import { createScanSession } from './ScanSession';
 import { createTextSession as createTextSessionStore } from './TextSession';
-import type { TextRecognitionLevel, TextScript, TextSessionOptions } from './TextSession.nitro';
-export type { ImportImageOptions, SessionPdfOptions } from './ScanSession.nitro';
-export type { ImportImageOutcome, LibraryImportOptions, ScanSession, ScanSessionSnapshot, ScanPageMetadata } from './ScanSession';
+import { validateTextRecognition } from './TextRecognition';
+import type { TextSessionOptions } from './TextSession.nitro';
+export type {
+  ImportImageOptions,
+  PageTextBand,
+  PageTextScanHandle,
+  PageTextScanOptions,
+  PageTextScanProgress,
+  SessionPdfOptions,
+} from './ScanSession.nitro';
+export type {
+  ImportImageOutcome,
+  LibraryImportOptions,
+  PageTextFindOptions,
+  PageTextFound,
+  PageTextMatcher,
+  ScanSession,
+  ScanSessionSnapshot,
+  ScanPageMetadata,
+} from './ScanSession';
 
 export { ScannerError, ScannerCancellation } from './ScannerError';
 export type { ScannerErrorCode } from './ScannerFailure';
@@ -38,11 +55,13 @@ export type { CropEditorProps, CropEditorRef } from './DocumentCropEditor';
 export type { CropPreset, CropDraftPreset } from './DocumentCropEditor.nitro';
 export { ImageViewer } from './ImageViewer';
 export type { ImageViewerProps, ImageViewerRef } from './ImageViewer';
+export type { ImageFrame, PageTextRead, PageTextStatus } from './ImageViewer.nitro';
+export type { PageTextBoxStyle, PageTextProps, TextReadingOptions } from './PageTextOverlay';
 export { PageThumbnail } from './PageThumbnail';
 export type { PageThumbnailProps } from './PageThumbnail';
 export type { PageThumbnailResizeMode } from './PageThumbnail.nitro';
 export { ImagePager } from './ImagePager';
-export type { ImagePagerProps } from './ImagePager';
+export type { ImagePagerProps, ImagePagerRef } from './ImagePager';
 export type { ImagePagerDirection } from './ImagePager.nitro';
 export type { CameraMode, CameraProps, CameraRef } from './DocumentScanner';
 export type { CameraFeatureSupport } from './DocumentScannerCamera.nitro';
@@ -79,34 +98,11 @@ function createSession() {
     'processor/unavailable',
   );
 }
-const VALID_TEXT_SCRIPTS: Record<TextScript, true> = {
-  latin: true,
-  chinese: true,
-  devanagari: true,
-  japanese: true,
-  korean: true,
-};
-const VALID_TEXT_RECOGNITION_LEVELS: Record<TextRecognitionLevel, true> = {
-  fast: true,
-  accurate: true,
-};
-
-function validateTextSessionOptions(options?: TextSessionOptions): void {
-  const script = options?.recognition?.android?.script;
-  if (script !== undefined && (typeof script !== 'string' || !Object.prototype.hasOwnProperty.call(VALID_TEXT_SCRIPTS, script))) {
-    throw new ScannerError('input/invalid');
-  }
-  const level = options?.recognition?.ios?.recognitionLevel;
-  if (level !== undefined && (typeof level !== 'string' || !Object.prototype.hasOwnProperty.call(VALID_TEXT_RECOGNITION_LEVELS, level))) {
-    throw new ScannerError('input/invalid');
-  }
-}
-
 /** A text scan for `TextCamera`, created when the scan starts, outside render, and closed when it ends. */
 function createTextSession(options?: TextSessionOptions) {
   return scannerValue(
     () => {
-      validateTextSessionOptions(options);
+      validateTextRecognition(options?.recognition);
       return createTextSessionStore(unwrapScannerResult(nativeProcessor.createTextSessionResult(options)));
     },
     'processor/unavailable',

@@ -11,10 +11,46 @@
 namespace margelo::nitro::documentscanner { class HybridScanSessionSpec; }
 // Forward declaration of `ImagePagerDirection` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ImagePagerDirection; }
+// Forward declaration of `TextReadingOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextReadingOptions; }
+// Forward declaration of `TextRegion` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRegion; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
+// Forward declaration of `PageTextBoxStyle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxStyle; }
+// Forward declaration of `PageTextBoxColors` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxColors; }
+// Forward declaration of `PageTextRead` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextRead; }
+// Forward declaration of `PageTextStatus` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class PageTextStatus; }
+// Forward declaration of `TextCapture` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCapture; }
+// Forward declaration of `TextWord` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextWord; }
+// Forward declaration of `DocumentCorners` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct DocumentCorners; }
+// Forward declaration of `DocumentPoint` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct DocumentPoint; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
+// Forward declaration of `LongPressDragPhase` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class LongPressDragPhase; }
 // Forward declaration of `ScannerFailure` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ScannerFailure; }
 // Forward declaration of `ScannerErrorCode` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
+// Forward declaration of `ImageFrame` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct ImageFrame; }
 
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
@@ -27,11 +63,50 @@ namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
 #include <functional>
 #include "JFunc_void_std__string.hpp"
 #include <NitroModules/JNICallable.hpp>
+#include "TextReadingOptions.hpp"
+#include "JTextReadingOptions.hpp"
+#include "TextRegion.hpp"
+#include "JTextRegion.hpp"
+#include "TextRecognitionOptions.hpp"
+#include "JTextRecognitionOptions.hpp"
+#include "AndroidTextRecognitionOptions.hpp"
+#include "JAndroidTextRecognitionOptions.hpp"
+#include "TextScript.hpp"
+#include "JTextScript.hpp"
+#include "IosTextRecognitionOptions.hpp"
+#include "JIosTextRecognitionOptions.hpp"
+#include "TextRecognitionLevel.hpp"
+#include "JTextRecognitionLevel.hpp"
+#include "PageTextBoxStyle.hpp"
+#include "JPageTextBoxStyle.hpp"
+#include "PageTextBoxColors.hpp"
+#include "JPageTextBoxColors.hpp"
+#include "PageTextRead.hpp"
+#include "JFunc_void_PageTextRead.hpp"
+#include "JPageTextRead.hpp"
+#include "PageTextStatus.hpp"
+#include "JPageTextStatus.hpp"
+#include "TextCapture.hpp"
+#include "JTextCapture.hpp"
+#include "TextWord.hpp"
+#include "JTextWord.hpp"
+#include "DocumentCorners.hpp"
+#include "JDocumentCorners.hpp"
+#include "DocumentPoint.hpp"
+#include "JDocumentPoint.hpp"
+#include "TextCharacter.hpp"
+#include "JTextCharacter.hpp"
+#include "JFunc_void_double_double.hpp"
+#include "LongPressDragPhase.hpp"
+#include "JFunc_void_LongPressDragPhase_double_double.hpp"
+#include "JLongPressDragPhase.hpp"
 #include "ScannerFailure.hpp"
 #include "JFunc_void_ScannerFailure.hpp"
 #include "JScannerFailure.hpp"
 #include "ScannerErrorCode.hpp"
 #include "JScannerErrorCode.hpp"
+#include "ImageFrame.hpp"
+#include "JImageFrame.hpp"
 
 namespace margelo::nitro::documentscanner {
 
@@ -160,6 +235,66 @@ namespace margelo::nitro::documentscanner {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_std__string::javaobject> /* onLoad */)>("setOnLoad_cxx");
     method(_javaPart, onLoad.has_value() ? JFunc_void_std__string_cxx::fromCpp(onLoad.value()) : nullptr);
   }
+  std::optional<TextReadingOptions> JHybridImagePagerViewSpec::getTextReading() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JTextReadingOptions>()>("getTextReading");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->toCpp()) : std::nullopt;
+  }
+  void JHybridImagePagerViewSpec::setTextReading(const std::optional<TextReadingOptions>& textReading) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JTextReadingOptions> /* textReading */)>("setTextReading");
+    method(_javaPart, textReading.has_value() ? JTextReadingOptions::fromCpp(textReading.value()) : nullptr);
+  }
+  std::optional<std::function<void(const PageTextRead& /* read */)>> JHybridImagePagerViewSpec::getOnTextRead() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_PageTextRead::javaobject>()>("getOnTextRead_cxx");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional([&]() -> std::function<void(const PageTextRead& /* read */)> {
+      if (__result->isInstanceOf(JFunc_void_PageTextRead_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_PageTextRead_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_PageTextRead, void(PageTextRead)>(std::move(__resultRef));
+      }
+    }()) : std::nullopt;
+  }
+  void JHybridImagePagerViewSpec::setOnTextRead(const std::optional<std::function<void(const PageTextRead& /* read */)>>& onTextRead) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_PageTextRead::javaobject> /* onTextRead */)>("setOnTextRead_cxx");
+    method(_javaPart, onTextRead.has_value() ? JFunc_void_PageTextRead_cxx::fromCpp(onTextRead.value()) : nullptr);
+  }
+  std::optional<std::function<void(double /* x */, double /* y */)>> JHybridImagePagerViewSpec::getOnTap() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_double_double::javaobject>()>("getOnTap_cxx");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional([&]() -> std::function<void(double /* x */, double /* y */)> {
+      if (__result->isInstanceOf(JFunc_void_double_double_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_double_double_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_double_double, void(double, double)>(std::move(__resultRef));
+      }
+    }()) : std::nullopt;
+  }
+  void JHybridImagePagerViewSpec::setOnTap(const std::optional<std::function<void(double /* x */, double /* y */)>>& onTap) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_double_double::javaobject> /* onTap */)>("setOnTap_cxx");
+    method(_javaPart, onTap.has_value() ? JFunc_void_double_double_cxx::fromCpp(onTap.value()) : nullptr);
+  }
+  std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>> JHybridImagePagerViewSpec::getOnLongPressDrag() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_LongPressDragPhase_double_double::javaobject>()>("getOnLongPressDrag_cxx");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional([&]() -> std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)> {
+      if (__result->isInstanceOf(JFunc_void_LongPressDragPhase_double_double_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_LongPressDragPhase_double_double_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_LongPressDragPhase_double_double, void(LongPressDragPhase, double, double)>(std::move(__resultRef));
+      }
+    }()) : std::nullopt;
+  }
+  void JHybridImagePagerViewSpec::setOnLongPressDrag(const std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>& onLongPressDrag) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_LongPressDragPhase_double_double::javaobject> /* onLongPressDrag */)>("setOnLongPressDrag_cxx");
+    method(_javaPart, onLongPressDrag.has_value() ? JFunc_void_LongPressDragPhase_double_double_cxx::fromCpp(onLongPressDrag.value()) : nullptr);
+  }
   std::optional<std::function<void(const ScannerFailure& /* failure */)>> JHybridImagePagerViewSpec::getOnError() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_ScannerFailure::javaobject>()>("getOnError_cxx");
     auto __result = method(_javaPart);
@@ -179,6 +314,22 @@ namespace margelo::nitro::documentscanner {
   }
 
   // Methods
-  
+  void JHybridImagePagerViewSpec::startTextReading() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void()>("startTextReading");
+    method(_javaPart);
+  }
+  void JHybridImagePagerViewSpec::stopTextReading() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void()>("stopTextReading");
+    method(_javaPart);
+  }
+  void JHybridImagePagerViewSpec::focusRegion(const TextRegion& region) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JTextRegion> /* region */)>("focusRegion");
+    method(_javaPart, JTextRegion::fromCpp(region));
+  }
+  std::optional<ImageFrame> JHybridImagePagerViewSpec::getImageFrame() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JImageFrame>()>("getImageFrame");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->toCpp()) : std::nullopt;
+  }
 
 } // namespace margelo::nitro::documentscanner

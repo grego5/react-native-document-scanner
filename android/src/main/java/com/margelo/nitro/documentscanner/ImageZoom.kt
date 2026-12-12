@@ -23,10 +23,16 @@ internal class ImageZoom(private val maxZoom: Float) {
   private var fitHeight = 0f
 
   // The image's place in the view at the current zoom.
-  val width get() = fitWidth * state.zoom
-  val height get() = fitHeight * state.zoom
-  val left get() = viewWidth / 2 + state.panX - width / 2
-  val top get() = viewHeight / 2 + state.panY - height / 2
+  val width get() = widthAt(state)
+  val height get() = heightAt(state)
+  val left get() = leftAt(state)
+  val top get() = topAt(state)
+
+  // The image's place in the view at [at].
+  fun widthAt(at: ZoomState) = fitWidth * at.zoom
+  fun heightAt(at: ZoomState) = fitHeight * at.zoom
+  fun leftAt(at: ZoomState) = viewWidth / 2 + at.panX - widthAt(at) / 2
+  fun topAt(at: ZoomState) = viewHeight / 2 + at.panY - heightAt(at) / 2
 
   /** Sets the view and image sizes; false while either is empty. */
   fun layout(viewWidth: Float, viewHeight: Float, imageWidth: Float, imageHeight: Float): Boolean {
@@ -56,6 +62,28 @@ internal class ImageZoom(private val maxZoom: Float) {
   /** A double tap's target: back to the fit when zoomed in, otherwise [zoom] around ([x], [y]). */
   fun doubleTapTarget(x: Float, y: Float, zoom: Float): ZoomState =
     if (state.zoom > 1f + ZOOMED_EPSILON) ZoomState.FIT else clamped(around(zoom, x, y))
+
+  /** [zoom], with the image point under ([x], [y]) moved to ([toX], [toY]) as far as the image's edges allow. */
+  fun moveTarget(x: Float, y: Float, toX: Float, toY: Float, zoom: Float): ZoomState =
+    around(zoom, x, y).let { clamped(it.copy(panX = it.panX + toX - x, panY = it.panY + toY - y)) }
+
+  /** [zoom], with the normalized image point ([normX], [normY]) moved to ([toX], [toY]) as far as clamping allows. */
+  fun focusTarget(normX: Float, normY: Float, toX: Float, toY: Float, zoom: Float): ZoomState {
+    val next = zoom.coerceIn(1f, maxZoom)
+    val width = fitWidth * next
+    val height = fitHeight * next
+    val panX = toX - viewWidth / 2 - (normX - 0.5f) * width
+    val panY = toY - viewHeight / 2 - (normY - 0.5f) * height
+    return clamped(ZoomState(next, panX, panY))
+  }
+
+  /** Where the image point currently under ([x], [y]) in view pixels lands at [target]. */
+  fun mapY(y: Float, target: ZoomState): Float {
+    val h = height
+    if (h <= 0f) return y
+    val normY = (y - top) / h
+    return topAt(target) + normY * heightAt(target)
+  }
 
   private fun around(zoom: Float, x: Float, y: Float): ZoomState {
     val next = zoom.coerceIn(1f, maxZoom)

@@ -80,6 +80,54 @@ abstract class HybridImageViewerViewSpec: HybridView() {
     set(value) {
       onZoomChange = value?.let { it }
     }
+  
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
+  abstract var textReading: TextReadingOptions?
+  
+  abstract var onTextRead: ((read: PageTextRead) -> Unit)?
+  
+  private var onTextRead_cxx: Func_void_PageTextRead?
+    @Keep
+    @DoNotStrip
+    get() {
+      return onTextRead?.let { Func_void_PageTextRead_java(it) }
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onTextRead = value?.let { it }
+    }
+  
+  abstract var onTap: ((x: Double, y: Double) -> Unit)?
+  
+  private var onTap_cxx: Func_void_double_double?
+    @Keep
+    @DoNotStrip
+    get() {
+      return onTap?.let { Func_void_double_double_java(it) }
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onTap = value?.let { it }
+    }
+  
+  abstract var onLongPressDrag: ((phase: LongPressDragPhase, x: Double, y: Double) -> Unit)?
+  
+  private var onLongPressDrag_cxx: Func_void_LongPressDragPhase_double_double?
+    @Keep
+    @DoNotStrip
+    get() {
+      return onLongPressDrag?.let { Func_void_LongPressDragPhase_double_double_java(it) }
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onLongPressDrag = value?.let { it }
+    }
 
   // Methods
   @DoNotStrip
@@ -89,6 +137,22 @@ abstract class HybridImageViewerViewSpec: HybridView() {
   @DoNotStrip
   @Keep
   abstract fun resetZoom(): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun startTextReading(): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun stopTextReading(): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun focusRegion(region: TextRegion): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun getImageFrame(): ImageFrame?
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

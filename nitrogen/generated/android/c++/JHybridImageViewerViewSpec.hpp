@@ -60,11 +60,23 @@ namespace margelo::nitro::documentscanner {
     void setOnLoad(const std::optional<std::function<void(const std::string& /* pageId */)>>& onLoad) override;
     std::optional<std::function<void(bool /* zoomed */)>> getOnZoomChange() override;
     void setOnZoomChange(const std::optional<std::function<void(bool /* zoomed */)>>& onZoomChange) override;
+    std::optional<TextReadingOptions> getTextReading() override;
+    void setTextReading(const std::optional<TextReadingOptions>& textReading) override;
+    std::optional<std::function<void(const PageTextRead& /* read */)>> getOnTextRead() override;
+    void setOnTextRead(const std::optional<std::function<void(const PageTextRead& /* read */)>>& onTextRead) override;
+    std::optional<std::function<void(double /* x */, double /* y */)>> getOnTap() override;
+    void setOnTap(const std::optional<std::function<void(double /* x */, double /* y */)>>& onTap) override;
+    std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>> getOnLongPressDrag() override;
+    void setOnLongPressDrag(const std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>& onLongPressDrag) override;
 
   public:
     // Methods
     bool isZoomed() override;
     void resetZoom() override;
+    void startTextReading() override;
+    void stopTextReading() override;
+    void focusRegion(const TextRegion& region) override;
+    std::optional<ImageFrame> getImageFrame() override;
 
   private:
     jni::global_ref<JHybridImageViewerViewSpec::JavaPart> _javaPart;

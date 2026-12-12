@@ -35,6 +35,8 @@ namespace margelo::nitro::documentscanner { struct PaperSize; }
 namespace margelo::nitro::documentscanner { struct CaptureQuality; }
 // Forward declaration of `ScanSessionObservation` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ScanSessionObservation; }
+// Forward declaration of `PageTextScanHandle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanHandle; }
 // Forward declaration of `SessionPdfOptions` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct SessionPdfOptions; }
 // Forward declaration of `ImageFit` to properly resolve imports.
@@ -47,6 +49,28 @@ namespace margelo::nitro::documentscanner { struct ImageCorrectionOptions; }
 namespace margelo::nitro::documentscanner { struct ImageOutputOptions; }
 // Forward declaration of `ScanSessionChange` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
+// Forward declaration of `PageTextScanOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanOptions; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
+// Forward declaration of `PageTextScanProgress` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanProgress; }
+// Forward declaration of `PageTextBand` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBand; }
+// Forward declaration of `TextWord` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextWord; }
+// Forward declaration of `TextRegion` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRegion; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
 
 #include <string>
 #include "ScannerFailure.hpp"
@@ -90,6 +114,9 @@ namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
 #include <functional>
 #include "JFunc_void.hpp"
 #include <NitroModules/JNICallable.hpp>
+#include "PageTextScanHandle.hpp"
+#include "JVariant_PageTextScanHandle_ScannerFailure.hpp"
+#include "JPageTextScanHandle.hpp"
 #include "SessionPdfOptions.hpp"
 #include "JSessionPdfOptions.hpp"
 #include "ImageFit.hpp"
@@ -103,6 +130,29 @@ namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
 #include "ScanSessionChange.hpp"
 #include "JFunc_void_ScanSessionChange.hpp"
 #include "JScanSessionChange.hpp"
+#include "PageTextScanOptions.hpp"
+#include "JPageTextScanOptions.hpp"
+#include "TextRecognitionOptions.hpp"
+#include "JTextRecognitionOptions.hpp"
+#include "AndroidTextRecognitionOptions.hpp"
+#include "JAndroidTextRecognitionOptions.hpp"
+#include "TextScript.hpp"
+#include "JTextScript.hpp"
+#include "IosTextRecognitionOptions.hpp"
+#include "JIosTextRecognitionOptions.hpp"
+#include "TextRecognitionLevel.hpp"
+#include "JTextRecognitionLevel.hpp"
+#include "PageTextScanProgress.hpp"
+#include "JFunc_void_PageTextScanProgress.hpp"
+#include "JPageTextScanProgress.hpp"
+#include "PageTextBand.hpp"
+#include "JPageTextBand.hpp"
+#include "TextWord.hpp"
+#include "JTextWord.hpp"
+#include "TextRegion.hpp"
+#include "JTextRegion.hpp"
+#include "TextCharacter.hpp"
+#include "JTextCharacter.hpp"
 
 namespace margelo::nitro::documentscanner {
 
@@ -348,6 +398,11 @@ namespace margelo::nitro::documentscanner {
   std::variant<ScanSessionObservation, ScannerFailure> JHybridScanSessionSpec::observeResult(const std::function<void(const ScanSessionChange& /* change */)>& onChange) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JVariant_ScanSessionObservation_ScannerFailure>(jni::alias_ref<JFunc_void_ScanSessionChange::javaobject> /* onChange */)>("observeResult_cxx");
     auto __result = method(_javaPart, JFunc_void_ScanSessionChange_cxx::fromCpp(onChange));
+    return __result->toCpp();
+  }
+  std::variant<PageTextScanHandle, ScannerFailure> JHybridScanSessionSpec::readPageTextResult(const std::string& pageId, const std::optional<PageTextScanOptions>& options, const std::function<void(const PageTextScanProgress& /* progress */)>& onProgress) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JVariant_PageTextScanHandle_ScannerFailure>(jni::alias_ref<jni::JString> /* pageId */, jni::alias_ref<JPageTextScanOptions> /* options */, jni::alias_ref<JFunc_void_PageTextScanProgress::javaobject> /* onProgress */)>("readPageTextResult_cxx");
+    auto __result = method(_javaPart, jni::make_jstring(pageId), options.has_value() ? JPageTextScanOptions::fromCpp(options.value()) : nullptr, JFunc_void_PageTextScanProgress_cxx::fromCpp(onProgress));
     return __result->toCpp();
   }
 

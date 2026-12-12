@@ -64,12 +64,23 @@ namespace margelo::nitro::documentscanner {
     void setOnPageChange(const std::optional<std::function<void(const std::string& /* pageId */)>>& onPageChange) override;
     std::optional<std::function<void(const std::string& /* pageId */)>> getOnLoad() override;
     void setOnLoad(const std::optional<std::function<void(const std::string& /* pageId */)>>& onLoad) override;
+    std::optional<TextReadingOptions> getTextReading() override;
+    void setTextReading(const std::optional<TextReadingOptions>& textReading) override;
+    std::optional<std::function<void(const PageTextRead& /* read */)>> getOnTextRead() override;
+    void setOnTextRead(const std::optional<std::function<void(const PageTextRead& /* read */)>>& onTextRead) override;
+    std::optional<std::function<void(double /* x */, double /* y */)>> getOnTap() override;
+    void setOnTap(const std::optional<std::function<void(double /* x */, double /* y */)>>& onTap) override;
+    std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>> getOnLongPressDrag() override;
+    void setOnLongPressDrag(const std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>& onLongPressDrag) override;
     std::optional<std::function<void(const ScannerFailure& /* failure */)>> getOnError() override;
     void setOnError(const std::optional<std::function<void(const ScannerFailure& /* failure */)>>& onError) override;
 
   public:
     // Methods
-    
+    void startTextReading() override;
+    void stopTextReading() override;
+    void focusRegion(const TextRegion& region) override;
+    std::optional<ImageFrame> getImageFrame() override;
 
   private:
     jni::global_ref<JHybridImagePagerViewSpec::JavaPart> _javaPart;

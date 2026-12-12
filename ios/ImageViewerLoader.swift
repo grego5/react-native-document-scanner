@@ -22,7 +22,10 @@ final class ImageViewerLoader {
 
   private var binding: SessionPageBinding?
   private var boundState: ScanSessionState?
-  private var pageId: String?
+  /// The currently bound page ID, or nil when unbound.
+  private(set) var boundPageId: String?
+  /// Invoked before clearing an existing binding, while `boundPageId` still holds the previous page.
+  var onBeforeUnbind: (() -> Void)?
   /// The binding's current source, and the pin behind the shown image.
   private var source: SessionPageSource?
   private var displayedSource: SessionPageSource?
@@ -72,13 +75,13 @@ final class ImageViewerLoader {
   }
 
   func bind(_ state: ScanSessionState, _ id: String) {
-    if boundState === state && pageId == id {
+    if boundState === state && boundPageId == id {
       if image.window != nil { startBinding() }
       return
     }
     clear()
     boundState = state
-    pageId = id
+    boundPageId = id
     binding = SessionPageBinding(state: state, id: id, changed: { [weak self] next in
       guard let self else { next?.close(); return }
       changed(next)
@@ -87,7 +90,7 @@ final class ImageViewerLoader {
   }
 
   private func startBinding() {
-    if source == nil, let pageId, let preview = boundState?.retainedPreview(pageId) {
+    if source == nil, let boundPageId, let preview = boundState?.retainedPreview(boundPageId) {
       image.replace(preview)
     }
     binding?.start()
@@ -95,8 +98,9 @@ final class ImageViewerLoader {
 
   /// Drops the images, any pending decode and the binding.
   func clear() {
+    if boundState != nil || boundPageId != nil { onBeforeUnbind?() }
     binding?.close(); binding = nil
-    boundState = nil; pageId = nil
+    boundState = nil; boundPageId = nil
     source?.close(); source = nil
     drop()
   }
@@ -166,9 +170,9 @@ final class ImageViewerLoader {
     let previous = displayedSource
     displayedSource = source?.retain()
     image.fadeIn(next) { previous?.close() }
-    if let pageId {
-      boundState?.releaseCapturePreview(pageId)
-      onLoaded(pageId)
+    if let boundPageId {
+      boundState?.releaseCapturePreview(boundPageId)
+      onLoaded(boundPageId)
     }
   }
 

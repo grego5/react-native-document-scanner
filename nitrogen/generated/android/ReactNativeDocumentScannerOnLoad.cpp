@@ -34,6 +34,8 @@
 #include "JHybridDocumentScannerProcessorSpec.hpp"
 #include "JHybridImagePagerViewSpec.hpp"
 #include "JFunc_void_std__string.hpp"
+#include "JFunc_void_PageTextRead.hpp"
+#include "JFunc_void_LongPressDragPhase_double_double.hpp"
 #include "views/JHybridImagePagerViewStateUpdater.hpp"
 #include "JHybridImageViewerViewSpec.hpp"
 #include "views/JHybridImageViewerViewStateUpdater.hpp"
@@ -41,6 +43,7 @@
 #include "views/JHybridPageThumbnailViewStateUpdater.hpp"
 #include "JHybridScanSessionSpec.hpp"
 #include "JFunc_void_ScanSessionChange.hpp"
+#include "JFunc_void_PageTextScanProgress.hpp"
 #include "JHybridTextCameraViewSpec.hpp"
 #include "JFunc_void_TextGuideLayout.hpp"
 #include "views/JHybridTextCameraViewStateUpdater.hpp"
@@ -153,6 +156,8 @@ void registerAllNatives() {
   margelo::nitro::documentscanner::JHybridDocumentScannerProcessorSpec::CxxPart::registerNatives();
   margelo::nitro::documentscanner::JHybridImagePagerViewSpec::CxxPart::registerNatives();
   margelo::nitro::documentscanner::JFunc_void_std__string_cxx::registerNatives();
+  margelo::nitro::documentscanner::JFunc_void_PageTextRead_cxx::registerNatives();
+  margelo::nitro::documentscanner::JFunc_void_LongPressDragPhase_double_double_cxx::registerNatives();
   margelo::nitro::documentscanner::views::JHybridImagePagerViewStateUpdater::registerNatives();
   margelo::nitro::documentscanner::JHybridImageViewerViewSpec::CxxPart::registerNatives();
   margelo::nitro::documentscanner::views::JHybridImageViewerViewStateUpdater::registerNatives();
@@ -160,6 +165,7 @@ void registerAllNatives() {
   margelo::nitro::documentscanner::views::JHybridPageThumbnailViewStateUpdater::registerNatives();
   margelo::nitro::documentscanner::JHybridScanSessionSpec::CxxPart::registerNatives();
   margelo::nitro::documentscanner::JFunc_void_ScanSessionChange_cxx::registerNatives();
+  margelo::nitro::documentscanner::JFunc_void_PageTextScanProgress_cxx::registerNatives();
   margelo::nitro::documentscanner::JHybridTextCameraViewSpec::CxxPart::registerNatives();
   margelo::nitro::documentscanner::JFunc_void_TextGuideLayout_cxx::registerNatives();
   margelo::nitro::documentscanner::views::JHybridTextCameraViewStateUpdater::registerNatives();

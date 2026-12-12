@@ -18,6 +18,42 @@ namespace margelo::nitro::documentscanner { class HybridScanSessionSpec; }
 namespace margelo::nitro::documentscanner { struct ScannerFailure; }
 // Forward declaration of `ScannerErrorCode` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
+// Forward declaration of `TextReadingOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextReadingOptions; }
+// Forward declaration of `TextRegion` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRegion; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
+// Forward declaration of `PageTextBoxStyle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxStyle; }
+// Forward declaration of `PageTextBoxColors` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxColors; }
+// Forward declaration of `PageTextRead` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextRead; }
+// Forward declaration of `PageTextStatus` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class PageTextStatus; }
+// Forward declaration of `TextCapture` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCapture; }
+// Forward declaration of `TextWord` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextWord; }
+// Forward declaration of `DocumentCorners` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct DocumentCorners; }
+// Forward declaration of `DocumentPoint` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct DocumentPoint; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
+// Forward declaration of `LongPressDragPhase` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class LongPressDragPhase; }
+// Forward declaration of `ImageFrame` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct ImageFrame; }
 
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
@@ -26,6 +62,25 @@ namespace margelo::nitro::documentscanner { enum class ScannerErrorCode; }
 #include <functional>
 #include <optional>
 #include "ScannerErrorCode.hpp"
+#include "TextReadingOptions.hpp"
+#include "TextRegion.hpp"
+#include "TextRecognitionOptions.hpp"
+#include "AndroidTextRecognitionOptions.hpp"
+#include "TextScript.hpp"
+#include "IosTextRecognitionOptions.hpp"
+#include <vector>
+#include "TextRecognitionLevel.hpp"
+#include "PageTextBoxStyle.hpp"
+#include "PageTextBoxColors.hpp"
+#include "PageTextRead.hpp"
+#include "PageTextStatus.hpp"
+#include "TextCapture.hpp"
+#include "TextWord.hpp"
+#include "DocumentCorners.hpp"
+#include "DocumentPoint.hpp"
+#include "TextCharacter.hpp"
+#include "LongPressDragPhase.hpp"
+#include "ImageFrame.hpp"
 
 #include "ReactNativeDocumentScanner-Swift-Cxx-Umbrella.hpp"
 
@@ -108,6 +163,34 @@ namespace margelo::nitro::documentscanner {
     inline void setOnZoomChange(const std::optional<std::function<void(bool /* zoomed */)>>& onZoomChange) noexcept override {
       _swiftPart.setOnZoomChange(onZoomChange);
     }
+    inline std::optional<TextReadingOptions> getTextReading() noexcept override {
+      auto __result = _swiftPart.getTextReading();
+      return __result;
+    }
+    inline void setTextReading(const std::optional<TextReadingOptions>& textReading) noexcept override {
+      _swiftPart.setTextReading(textReading);
+    }
+    inline std::optional<std::function<void(const PageTextRead& /* read */)>> getOnTextRead() noexcept override {
+      auto __result = _swiftPart.getOnTextRead();
+      return __result;
+    }
+    inline void setOnTextRead(const std::optional<std::function<void(const PageTextRead& /* read */)>>& onTextRead) noexcept override {
+      _swiftPart.setOnTextRead(onTextRead);
+    }
+    inline std::optional<std::function<void(double /* x */, double /* y */)>> getOnTap() noexcept override {
+      auto __result = _swiftPart.getOnTap();
+      return __result;
+    }
+    inline void setOnTap(const std::optional<std::function<void(double /* x */, double /* y */)>>& onTap) noexcept override {
+      _swiftPart.setOnTap(onTap);
+    }
+    inline std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>> getOnLongPressDrag() noexcept override {
+      auto __result = _swiftPart.getOnLongPressDrag();
+      return __result;
+    }
+    inline void setOnLongPressDrag(const std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>& onLongPressDrag) noexcept override {
+      _swiftPart.setOnLongPressDrag(onLongPressDrag);
+    }
 
   public:
     // Methods
@@ -124,6 +207,32 @@ namespace margelo::nitro::documentscanner {
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }
+    }
+    inline void startTextReading() override {
+      auto __result = _swiftPart.startTextReading();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline void stopTextReading() override {
+      auto __result = _swiftPart.stopTextReading();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline void focusRegion(const TextRegion& region) override {
+      auto __result = _swiftPart.focusRegion(std::forward<decltype(region)>(region));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline std::optional<ImageFrame> getImageFrame() override {
+      auto __result = _swiftPart.getImageFrame();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
     }
 
   private:

@@ -86,6 +86,15 @@ abstract class HybridScanSessionSpec: HybridObject() {
     val __result = observeResult(onChange)
     return __result
   }
+  
+  abstract fun readPageTextResult(pageId: String, options: PageTextScanOptions?, onProgress: (progress: PageTextScanProgress) -> Unit): Variant_PageTextScanHandle_ScannerFailure
+  
+  @DoNotStrip
+  @Keep
+  private fun readPageTextResult_cxx(pageId: String, options: PageTextScanOptions?, onProgress: Func_void_PageTextScanProgress): Variant_PageTextScanHandle_ScannerFailure {
+    val __result = readPageTextResult(pageId, options, onProgress)
+    return __result
+  }
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

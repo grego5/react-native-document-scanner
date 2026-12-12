@@ -2,19 +2,25 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'r
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   CropEditor,
+  DocumentScanner,
   ImagePager,
   ScannerError,
   type DocumentFilter,
   type CropEditorRef,
+  type ImagePagerRef,
+  type TextReadingOptions,
+  type TextRegion,
 } from 'react-native-document-scanner';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ScanReview } from '../hooks/useScanReview';
+import { usePageTextSearch } from '../hooks/usePageTextSearch';
 import { usePhotoActions } from '../hooks/usePhotoActions';
 import { cyclePhotoMark, diagnosticsAvailable, photoMark } from '../lib/diagnostics';
 import { errorMessage } from '../lib/errorMessage';
 import { MAX_PAGES, type PageReview } from '../lib/scanSession';
 import { colors, styles } from '../styles';
 import { ExportSheet } from './ExportSheet';
+import { PageSearchOverlay } from './PageSearchOverlay';
 import { PageStrip } from './PageStrip';
 import { SheetModal } from './SheetModal';
 import { PrimaryButton } from './PrimaryButton';
@@ -26,6 +32,9 @@ const FILTERS: { value: DocumentFilter; label: string }[] = [
   { value: 'grayscale', label: 'Gray' },
   { value: 'blackWhite', label: 'B&W' },
 ];
+
+/** Reading text from a wide line across the middle of the page view, started by a long press or Read text. */
+const TEXT_READING: TextReadingOptions = { region: { x: 0.06, y: 0.42, width: 0.88, height: 0.16 } };
 
 const FILTER_LABELS: Record<DocumentFilter, string> = {
   none: 'Original',
@@ -74,6 +83,10 @@ function PreviewMode({
 }: ReviewProps & { review: PageReview | null; cropping: boolean }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  // Reading text: whether a page reads, and the words picked from it, also kept on the session.
+  const [reading, setReading] = useState(false);
+  const [picked, setPicked] = useState('');
+  const pager = useRef<ImagePagerRef>(null);
   const { pageIds, page, working } = session;
   // Marks live outside React; read on each render so the label follows the selected page, and bumped after a tap.
   const [, bumpMarks] = useState(0);
@@ -113,6 +126,29 @@ function PreviewMode({
     () => (failure ? errorMessage(new ScannerError(failure.code), '') : ''),
     [failure?.code],
   );
+  const focusRegion = useCallback((bounds: TextRegion) => {
+    pager.current?.focusRegion(bounds);
+  }, []);
+  const getImageFrame = useCallback(() => pager.current?.getImageFrame(), []);
+  const reportSearchError = useCallback((error: unknown) => {
+    Alert.alert('Search', errorMessage(error, 'Could not scan page text.'));
+  }, []);
+  const search = usePageTextSearch({
+    session: session.native,
+    pageId: page?.id,
+    readyRevision: page?.readyRevision,
+    ready: Boolean(page?.ready),
+    visible,
+    onFocusMatch: focusRegion,
+    onError: reportSearchError,
+  });
+  const copyText = useCallback((text: string) => {
+    try {
+      DocumentScanner.copyText(text);
+    } catch (error) {
+      Alert.alert('Copy', errorMessage(error, 'Could not copy the text.'));
+    }
+  }, []);
   const confirmDelete = () => {
     Alert.alert(newPhoto ? 'Delete this photo?' : `Delete page ${index + 1}?`, undefined, [
       { text: 'Cancel', style: 'cancel' },
@@ -155,6 +191,7 @@ function PreviewMode({
       </View>
       <View style={styles.imageEditor}>
         <ImagePager
+          ref={pager}
           session={session.native}
           selectedPageId={selectedId ?? ''}
           swipeEnabled={canNavigate}
@@ -162,8 +199,38 @@ function PreviewMode({
           onError={(error) => {
             Alert.alert('Page preview', errorMessage(error, 'The page could not be shown.'));
           }}
+          textReading={TEXT_READING}
+          onTextRead={(read) => {
+            setReading(read.status !== 'off');
+            if (read.status === 'off') setPicked('');
+          }}
+          onTextSelectionChange={(_, text) => setPicked(text)}
           style={StyleSheet.absoluteFill}
         />
+        <PageSearchOverlay
+          visible={visible}
+          pageReady={Boolean(page?.ready)}
+          search={search}
+          getImageFrame={getImageFrame}
+          onCopyMatch={copyText}
+        />
+        {page?.ready && !search.open && (
+          <View style={styles.pickedText} pointerEvents="box-none">
+            <Text style={styles.pickedTextValue} numberOfLines={2}>
+              {!reading ? 'Long press text, or zoom in and read' : picked || 'Select words in the box'}
+            </Text>
+            {reading && !!picked && (
+              <ActionButton label="Copy" onPress={() => copyText(picked)} />
+            )}
+            {!reading && (
+              <ActionButton label="Search" onPress={search.openSearch} />
+            )}
+            <ActionButton
+              label={reading ? 'Done' : 'Read text'}
+              onPress={() => (reading ? pager.current?.stopTextReading() : pager.current?.startTextReading())}
+            />
+          </View>
+        )}
         {page?.analyzing && <Text style={styles.imageHint}>Finding the page…</Text>}
         {page?.rendering && <Text style={styles.imageHint}>Updating…</Text>}
         {page?.capture?.soft === true && (

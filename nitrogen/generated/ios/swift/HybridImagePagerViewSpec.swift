@@ -17,10 +17,17 @@ public protocol HybridImagePagerViewSpec_protocol: HybridObject, HybridView {
   var swipeEnabled: Bool? { get set }
   var onPageChange: ((_ pageId: String) -> Void)? { get set }
   var onLoad: ((_ pageId: String) -> Void)? { get set }
+  var textReading: TextReadingOptions? { get set }
+  var onTextRead: ((_ read: PageTextRead) -> Void)? { get set }
+  var onTap: ((_ x: Double, _ y: Double) -> Void)? { get set }
+  var onLongPressDrag: ((_ phase: LongPressDragPhase, _ x: Double, _ y: Double) -> Void)? { get set }
   var onError: ((_ failure: ScannerFailure) -> Void)? { get set }
 
   // Methods
-  
+  func startTextReading() throws -> Void
+  func stopTextReading() throws -> Void
+  func focusRegion(region: TextRegion) throws -> Void
+  func getImageFrame() throws -> ImageFrame?
 }
 
 public extension HybridImagePagerViewSpec_protocol {

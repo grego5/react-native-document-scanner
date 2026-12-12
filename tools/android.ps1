@@ -125,6 +125,11 @@ try {
     }
     Set-Location -LiteralPath $androidRoot
     $buildTask = if ($Release) { ':app:assembleRelease' } else { ':app:assembleDebug' }
+    if ($Release) {
+        # Gradle's JS bundle task does not track library sources outside example/, so force a fresh bundle.
+        $staleBundle = Join-Path $androidRoot 'app\build\generated\assets\react\release\index.android.bundle'
+        if (Test-Path -LiteralPath $staleBundle -PathType Leaf) { Remove-Item -LiteralPath $staleBundle -Force }
+    }
     $buildTasks = @()
     if (-not $Release) {
         $buildTasks += ':react-native-document-scanner:testDebugUnitTest'

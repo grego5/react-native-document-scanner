@@ -18,7 +18,7 @@ namespace margelo::nitro::documentscanner {
   using namespace facebook;
 
   /**
-   * Represents the Java/Kotlin callback `(width: Double, height: Double) -> Unit`.
+   * Represents the Java/Kotlin callback `(x: Double, y: Double) -> Unit`.
    * This can be passed around between C++ and Java/Kotlin.
    */
   struct JFunc_void_double_double: public jni::JavaClass<JFunc_void_double_double> {
@@ -29,9 +29,9 @@ namespace margelo::nitro::documentscanner {
     /**
      * Invokes the function this `JFunc_void_double_double` instance holds through JNI.
      */
-    void invoke(double width, double height) const {
-      static const auto method = javaClassStatic()->getMethod<void(double /* width */, double /* height */)>("invoke");
-      method(self(), width, height);
+    void invoke(double x, double y) const {
+      static const auto method = javaClassStatic()->getMethod<void(double /* x */, double /* y */)>("invoke");
+      method(self(), x, y);
     }
   };
 
@@ -40,7 +40,7 @@ namespace margelo::nitro::documentscanner {
    */
   class JFunc_void_double_double_cxx final: public jni::HybridClass<JFunc_void_double_double_cxx, JFunc_void_double_double> {
   public:
-    static jni::local_ref<JFunc_void_double_double::javaobject> fromCpp(const std::function<void(double /* width */, double /* height */)>& func) {
+    static jni::local_ref<JFunc_void_double_double::javaobject> fromCpp(const std::function<void(double /* x */, double /* y */)>& func) {
       return JFunc_void_double_double_cxx::newObjectCxxArgs(func);
     }
 
@@ -48,13 +48,13 @@ namespace margelo::nitro::documentscanner {
     /**
      * Invokes the C++ `std::function<...>` this `JFunc_void_double_double_cxx` instance holds.
      */
-    void invoke_cxx(double width, double height) {
-      _func(width, height);
+    void invoke_cxx(double x, double y) {
+      _func(x, y);
     }
 
   public:
     [[nodiscard]]
-    inline const std::function<void(double /* width */, double /* height */)>& getFunction() const {
+    inline const std::function<void(double /* x */, double /* y */)>& getFunction() const {
       return _func;
     }
 
@@ -65,11 +65,11 @@ namespace margelo::nitro::documentscanner {
     }
 
   private:
-    explicit JFunc_void_double_double_cxx(const std::function<void(double /* width */, double /* height */)>& func): _func(func) { }
+    explicit JFunc_void_double_double_cxx(const std::function<void(double /* x */, double /* y */)>& func): _func(func) { }
 
   private:
     friend HybridBase;
-    std::function<void(double /* width */, double /* height */)> _func;
+    std::function<void(double /* x */, double /* y */)> _func;
   };
 
 } // namespace margelo::nitro::documentscanner

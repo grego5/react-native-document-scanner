@@ -20,7 +20,9 @@ function load(relative, imports = {}, clock = Date, dev = true) {
 }
 
 const errors = load('src/ScannerError.ts')
-const sessionAdapter = load('src/ScanSession.ts', { './ScannerError': errors })
+const textRecognition = load('src/TextRecognition.ts', { './ScannerError': errors })
+const sessionAdapter = load('src/ScanSession.ts', { './ScannerError': errors, './TextRecognition': textRecognition })
+const selectionGesture = load('src/TextSelectionGesture.ts')
 
 test('a typed native failure becomes a rejected ScannerError with a stable code', async () => {
   await assert.rejects(errors.scannerOperation(async () => ({ code: 'capture/focus-timeout' }), 'capture/failed'),
@@ -59,7 +61,7 @@ test('utility facade keeps typed sample controls separate from explicit session 
   const { DocumentScanner } = load('src/index.ts', {
     'react-native': { Platform: { OS: 'android' } },
     './Processor': { nativeProcessor: native },
-    './ScannerError': errors, './ScanSession': sessionAdapter,
+    './TextRecognition': textRecognition, './ScannerError': errors, './ScanSession': sessionAdapter,
     './DocumentScanner': {}, './DocumentCropEditor': {}, './ImageViewer': {}, './ImagePager': {}, './PageThumbnail': {}, './CameraPermission': {}, './TextCamera': {}, './TextSelection': {}, './TextSession': {},
   })
   DocumentScanner.setSampleFolder('file:///samples')
@@ -83,7 +85,7 @@ test('the module waits for the shared corner model with typed results', async ()
   const { DocumentScanner } = load('src/index.ts', {
     'react-native': { Platform: { OS: 'android' } },
     './Processor': { nativeProcessor: { waitForCornerDetectionModelResult: async () => result } },
-    './ScannerError': errors, './ScanSession': sessionAdapter,
+    './TextRecognition': textRecognition, './ScannerError': errors, './ScanSession': sessionAdapter,
     './DocumentScanner': {}, './DocumentCropEditor': {}, './ImageViewer': {}, './ImagePager': {}, './PageThumbnail': {}, './CameraPermission': {}, './TextCamera': {}, './TextSelection': {}, './TextSession': {},
   })
   result = true
@@ -110,7 +112,7 @@ test('iOS defers sample collection with stable typed failures and idempotent dis
   const { DocumentScanner } = load('src/index.ts', {
     'react-native': { Platform: { OS: 'ios' } },
     './Processor': { nativeProcessor: native },
-    './ScannerError': errors, './ScanSession': sessionAdapter,
+    './TextRecognition': textRecognition, './ScannerError': errors, './ScanSession': sessionAdapter,
     './DocumentScanner': {}, './DocumentCropEditor': {}, './ImageViewer': {}, './ImagePager': {}, './PageThumbnail': {}, './CameraPermission': {}, './TextCamera': {}, './TextSelection': {}, './TextSession': {},
   })
   const unsupported = (error) => error instanceof errors.ScannerError && error.code === 'feature/unsupported'
@@ -441,13 +443,31 @@ function reviewComponent({ platform = 'android', useState = initial => [initial,
       useRef: (initial) => ({ current: initial ?? { setPreset: async () => {} } }),
       useCallback: (callback) => callback,
       useMemo: (fn) => fn(),
+      useEffect: () => {},
       useLayoutEffect: (fn) => fn(),
     },
-    'react-native': { Alert: { alert() {} }, Platform: { OS: platform }, Pressable: 'Pressable', StyleSheet: { absoluteFill: {} }, Text: 'Text', View: 'View' },
+    'react-native': {
+      Alert: { alert() {} },
+      Animated: { Value: class { setValue() {} }, View: 'AnimatedView', timing: () => ({ start() {} }), parallel: () => ({ start() {} }) },
+      Platform: { OS: platform },
+      Pressable: 'Pressable',
+      StyleSheet: { absoluteFill: {} },
+      Text: 'Text',
+      TextInput: 'TextInput',
+      View: 'View',
+    },
     'react-native-document-scanner': { CropEditor: 'CropEditor', ImagePager: 'ImagePager' },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     '../lib/scanSession': appModel,
     '../styles': { styles: {}, colors: {} }, '../hooks/usePhotoActions': { usePhotoActions },
+    '../hooks/usePageTextSearch': {
+      usePageTextSearch: () => ({
+        open: false, query: '', submittedQuery: '', scanning: false, progress: 0, scanBand: undefined,
+        matches: [], matchIndex: 0, activeMatch: undefined, setQuery: () => {}, openSearch: () => {},
+        closeSearch: () => {}, runSearch: () => {}, jumpToMatch: () => {},
+      }),
+    },
+    './PageSearchOverlay': { PageSearchOverlay: 'PageSearchOverlay' },
     './SheetModal': { SheetModal: 'SheetModal' }, './ExportSheet': { ExportSheet: 'ExportSheet' },
     './PageStrip': { PageStrip: 'PageStrip' }, './ActionButton': { ActionButton: 'ActionButton' },
     './PrimaryButton': { PrimaryButton: 'PrimaryButton' },
@@ -1027,7 +1047,7 @@ test('session batches bursts, shares unchanged pages and freezes owned copies re
 })
 
 test('production snapshots keep owned copies and stable identity without freezing', () => {
-  const productionAdapter = load('src/ScanSession.ts', { './ScannerError': errors }, Date, false)
+  const productionAdapter = load('src/ScanSession.ts', { './ScannerError': errors, './TextRecognition': textRecognition }, Date, false)
   const fixture = sessionFixture()
   const session = productionAdapter.createScanSession(fixture.native, fixture.frames)
   const source = structuredClone(sourceSnapshot(1, { a: sessionPage('a') }))
@@ -1250,7 +1270,7 @@ test('the public session factory wraps admission, registration failure and stabl
   const { DocumentScanner } = load('src/index.ts', {
     'react-native': { Platform: { OS: 'android' } },
     './Processor': { nativeProcessor: ({ createSessionResult: () => result }) },
-    './ScannerError': errors,
+    './TextRecognition': textRecognition, './ScannerError': errors,
     './ScanSession': { createScanSession: (native) => sessionAdapter.createScanSession(native, fixture.frames) },
     './DocumentScanner': {}, './DocumentCropEditor': {},
     './ImageViewer': {}, './ImagePager': {}, './PageThumbnail': {}, './CameraPermission': {}, './TextCamera': {}, './TextSelection': {}, './TextSession': {},
@@ -1465,31 +1485,47 @@ test('session views keep committed callbacks stable across page, direction and s
     const slots = []
     let cursor = 0
     let effects = []
-    const component = load(`src/${file}.tsx`, {
-      'react': {
-        forwardRef: (render) => render,
-        useLayoutEffect: (effect) => effects.push(effect),
-        useMemo: (create, deps) => {
-          const index = cursor++
-          const old = slots[index]
-          if (!old || deps.some((value, key) => !Object.is(value, old.deps[key]))) slots[index] = { value: create(), deps }
-          return slots[index].value
-        },
-        useRef: (value) => { const index = cursor++; return slots[index] ?? (slots[index] = { current: value }) },
-        useImperativeHandle: () => {},
+    const reactMock = {
+      forwardRef: (render) => render,
+      useLayoutEffect: (effect) => effects.push(effect),
+      useMemo: (create, deps) => {
+        const index = cursor++
+        const old = slots[index]
+        if (!old || deps.some((value, key) => !Object.is(value, old.deps[key]))) slots[index] = { value: create(), deps }
+        return slots[index].value
       },
-      'react/jsx-runtime': { jsx: (type, props) => ({ type, props }) },
-      'react-native-nitro-modules': { callback: (fn) => fn, getHostComponent: () => 'NativeView' },
-      'react-native': { processColor: () => null },
+      useRef: (value) => { const index = cursor++; return slots[index] ?? (slots[index] = { current: value }) },
+      useState: (value) => { const index = cursor++; return [(slots[index] ??= { state: value }).state, () => {}] },
+      useImperativeHandle: () => {},
+    }
+    const jsxRuntime = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }
+    const nitroMock = { callback: (fn) => fn, getHostComponent: () => 'NativeView' }
+    const overlayMock = { PageTextOverlay: 'PageTextOverlay', nextPageTextRead: (previous, next) => next, nativeTextReading: (v) => v }
+    const usePageTextReadingMock = load('src/usePageTextReading.tsx', {
+      'react': reactMock,
+      'react/jsx-runtime': jsxRuntime,
+      'react-native-nitro-modules': nitroMock,
+      './PageTextOverlay': overlayMock,
+      './TextRecognition': textRecognition,
+    })
+    const component = load(`src/${file}.tsx`, {
+      'react': reactMock,
+      'react/jsx-runtime': jsxRuntime,
+      'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View', processColor: () => null },
+      'react-native-nitro-modules': nitroMock,
       [`../nitrogen/generated/shared/json/${config}Config.json`]: {},
-      './ScannerError': errors, './ScanSession': sessionAdapter,
+      './TextRecognition': textRecognition, './ScannerError': errors, './ScanSession': sessionAdapter,
+      './PageTextOverlay': overlayMock,
+      './usePageTextReading': usePageTextReadingMock,
     })[exported]
     const seen = []
+    // The viewer and the pager sit in a view of their own, with the native view first.
+    const nativeOf = (element) => file === 'DocumentCropEditor' ? element : element.props.children[0]
     const render = (session, props, name) => {
       cursor = 0; effects = []
-      return component({ session, pageId: 'page', pageIds: ['page'], selectedPageId: 'page',
+      return nativeOf(component({ session, pageId: 'page', pageIds: ['page'], selectedPageId: 'page',
         onLoad: (...args) => seen.push([name, ...args]),
-        onError: (error) => seen.push([name, error.code]), ...props }, null)
+        onError: (error) => seen.push([name, error.code]), ...props }, null))
     }
     const first = render(firstSession, {}, 'first')
     effects.forEach((effect) => effect())
@@ -1516,6 +1552,161 @@ test('session views keep committed callbacks stable across page, direction and s
   }
 })
 
+
+test('page text overlay keeps the selection of a read while the page moves and its pixels stay', () => {
+  const slots = []
+  let cursor = 0
+  const cleanups = []
+  const { PageTextOverlay } = load('src/PageTextOverlay.tsx', {
+    'react': {
+      useState: (value) => {
+        const index = cursor++
+        if (!(index in slots)) slots[index] = value
+        return [slots[index], (next) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next }]
+      },
+      useRef: (value) => {
+        const index = cursor++
+        if (!(index in slots)) slots[index] = { current: value }
+        return slots[index]
+      },
+      useLayoutEffect: (fn, deps) => {
+        const index = cursor++
+        const prev = slots[index]
+        if (!prev || !deps || deps.some((value, i) => !Object.is(value, prev.deps[i]))) {
+          prev?.cleanup?.()
+          const cleanup = fn()
+          slots[index] = { deps, cleanup }
+          if (cleanup) cleanups.push(cleanup)
+        }
+      },
+      useEffect: () => {},
+    },
+    'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    'react-native': { StyleSheet: { create: (styles) => styles, absoluteFill: {} }, View: 'View' },
+    './TextSelection': { TextSelection: 'TextSelection' },
+  })
+  const box = { x: 0.1, y: 0.4, width: 0.8, height: 0.2 }
+  const overlayGesture = { current: null }
+  const render = (read) => { cursor = 0; return PageTextOverlay({ region: box, read, gestureRef: overlayGesture }) }
+  render(undefined).props.onLayout({ nativeEvent: { layout: { width: 100, height: 200 } } })
+  const selectionOf = (root) => {
+    const clip = Array.isArray(root.props.children) ? root.props.children[0] : root.props.children
+    return clip ? { clip, selection: clip.props.children } : undefined
+  }
+  const capture = (uri, region) => ({ uri, width: 10, height: 10, region, words: [] })
+  const first = capture('a', { x: 0, y: 0.3, width: 1, height: 0.4 })
+  let shown = selectionOf(render({ pageId: 'p', status: 'ready', capture: first }))
+  assert.equal(shown.selection.props.capture, first)
+  assert.equal(shown.selection.props.showImage, false)
+  // Back-to-back drag phases reach TextSelection in order without React batching.
+  const events = []
+  shown.selection.props.gestureRef.current = {
+    tap: (x, y) => { events.push(['tap', x, y]); return true },
+    clear: () => { events.push(['clear']) },
+    drag: (phase, x, y) => { events.push(['drag', phase, x, y]) },
+  }
+  overlayGesture.current.drag('start', 0.2, 0.5)
+  overlayGesture.current.drag('move', 0.5, 0.5)
+  assert.deepEqual(events, [['drag', 'start', 20, 40], ['drag', 'move', 50, 40]])
+  // Overlay passes touches through to the page so drags and pinches scroll everywhere; taps and long-press drags arrive via gestureRef.
+  assert.equal(shown.clip.props.pointerEvents, 'none')
+  // Placed relative to the clip at the box: 10 points left of it, 20 above it.
+  assert.deepEqual(shown.selection.props.style[1], { left: -10, top: -20, width: 100, height: 80 })
+  // Moving hides it but keeps it mounted, so its selection stays; cancel still reaches TextSelection even while reading.
+  shown = selectionOf(render({ pageId: 'p', status: 'reading' }))
+  assert.equal(shown.selection.props.capture, first)
+  assert.equal(shown.clip.props.pointerEvents, 'none')
+  overlayGesture.current.drag('cancel', 0, 0)
+  assert.deepEqual(events[events.length - 1], ['drag', 'cancel', 0, 0])
+  // The same pixels placed anew keep the shown capture; new pixels replace it.
+  shown = selectionOf(render({ pageId: 'p', status: 'ready', capture: capture('a', { x: 0, y: 0.2, width: 1, height: 0.4 }) }))
+  assert.equal(shown.selection.props.capture, first)
+  assert.equal(shown.selection.props.style[1].top, -40)
+  const second = capture('b', { x: 0, y: 0.3, width: 1, height: 0.4 })
+  shown = selectionOf(render({ pageId: 'p', status: 'ready', capture: second }))
+  assert.equal(shown.selection.props.capture, second)
+  assert.equal(selectionOf(render({ pageId: 'p', status: 'off' })), undefined)
+  // Unmounting clears the imperative gesture handle so stale taps never reach an unmounted overlay.
+  cleanups.forEach((fn) => fn())
+  assert.equal(overlayGesture.current, null)
+})
+
+test('page text reading keeps the selected text on the session, also after close', async () => {
+  const fixture = sessionFixture()
+  const session = fixture.create()
+  assert.equal(session.getSelectedText(), '')
+  let state
+  let handle
+  const reactMock = {
+    forwardRef: (render) => render,
+    useImperativeHandle: (ref, create) => { handle = create() },
+    useLayoutEffect: () => {},
+    useMemo: (create) => create(),
+    useRef: (value) => ({ current: value }),
+    useState: (value) => [value, (next) => { state = next }],
+  }
+  const jsxRuntime = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }
+  const nitroMock = { callback: (fn) => fn, getHostComponent: () => 'NativeView' }
+  const overlayModule = load('src/PageTextOverlay.tsx', {
+    'react': { useState: (value) => [value, () => {}] },
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': { StyleSheet: { create: (styles) => styles, absoluteFill: {} }, View: 'View' },
+    './TextSelection': { TextSelection: 'TextSelection' },
+  })
+  const usePageTextReadingModule = load('src/usePageTextReading.tsx', {
+    'react': reactMock,
+    'react/jsx-runtime': jsxRuntime,
+    'react-native-nitro-modules': nitroMock,
+    './PageTextOverlay': overlayModule,
+    './TextRecognition': textRecognition,
+  })
+  const { ImagePager } = load('src/ImagePager.tsx', {
+    'react': reactMock,
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View' },
+    'react-native-nitro-modules': nitroMock,
+    '../nitrogen/generated/shared/json/ImagePagerViewConfig.json': {},
+    './TextRecognition': textRecognition, './ScannerError': errors, './ScanSession': sessionAdapter,
+    './PageTextOverlay': overlayModule,
+    './usePageTextReading': usePageTextReadingModule,
+  })
+  const picked = []
+  const region = { x: 0.1, y: 0.4, width: 0.8, height: 0.2 }
+  const textReading = { region, longPress: false }
+  const pager = ImagePager({ session, selectedPageId: 'page', textReading,
+    onTextSelectionChange: (words, text) => picked.push(text) }, null)
+  const [native, overlay] = pager.props.children
+  assert.equal(native.props.textReading, textReading)
+  assert.equal(overlay.props.region, region)
+  // The ref reaches the native view once it exists, and is safe before.
+  handle.startTextReading()
+  const calls = []
+  native.props.hybridRef({ startTextReading: () => calls.push('start'), stopTextReading: () => calls.push('stop') })
+  handle.startTextReading()
+  handle.stopTextReading()
+  assert.deepEqual(calls, ['start', 'stop'])
+  // Recognition options native cannot take are refused as for a text session.
+  assert.throws(() => ImagePager({ session, selectedPageId: 'page',
+    textReading: { region, recognition: { android: { script: 'arabic' } } } }, null), (error) => error.code === 'input/invalid')
+  // Another page stopping leaves the shown page's reading; the shown page stopping ends it.
+  const reading = { pageId: 'a', status: 'reading' }
+  native.props.onTextRead(reading)
+  assert.equal(state(undefined), reading)
+  assert.equal(state(reading) === reading, true)
+  native.props.onTextRead({ pageId: 'b', status: 'off' })
+  assert.equal(state(reading), reading)
+  native.props.onTextRead({ pageId: 'a', status: 'off' })
+  assert.deepEqual(state(reading), { pageId: 'a', status: 'off' })
+  overlay.props.onTextSelectionChange([], 'serial 42')
+  assert.deepEqual(picked, ['serial 42'])
+  assert.equal(session.getSelectedText(), 'serial 42')
+  const closing = session.close()
+  fixture.finishClose()
+  await closing
+  assert.equal(session.getSelectedText(), 'serial 42')
+  session.setSelectedText('')
+  assert.equal(session.getSelectedText(), '')
+})
 
 test('thumbnail tiles bind sessions directly while host style and interactions remain composable', () => {
   const fixture = sessionFixture()
@@ -1775,6 +1966,7 @@ test('text session ignores versions older than the one it published', () => {
 test('text selection joins words by line and picks boxes in reading order', () => {
   const selection = load('src/TextSelection.tsx', {
     'react': {}, 'react/jsx-runtime': {}, 'react-native': { StyleSheet: { create: (styles) => styles } },
+    './TextSelectionGesture': selectionGesture,
   })
   const word = (text, line, x, y) => ({
     text, line, confidence: 1, bounds: { x, y, width: 0.2, height: 0.1 },
@@ -1823,14 +2015,20 @@ function driveTextSelection(clock = Date) {
       useState: (value) => [states++ === 0 ? { width: 100, height: 100 } : value, () => {}],
       useRef: (value) => ({ current: value }),
       useMemo: (create) => create(),
+      useLayoutEffect: (fn) => { fn() },
       useEffect: () => {},
     },
     'react/jsx-runtime': { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' },
     'react-native': {
-      StyleSheet: { create: (styles) => styles, absoluteFill: {} },
+      StyleSheet: {
+        create: (styles) => styles,
+        absoluteFill: {},
+        flatten: (style) => (Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style ?? {}),
+      },
       PanResponder: { create: (handlers) => { driven.config = handlers; return { panHandlers: {} } } },
       Image: 'Image', View: 'View',
     },
+    './TextSelectionGesture': selectionGesture,
   }, clock)
   const word = (text, x) => ({
     text, line: 0, confidence: 1, bounds: { x, y: 0.5, width: 0.2, height: 0.1 },
@@ -1897,6 +2095,7 @@ test('text selection double tap fills or clears by the first tap, and restores o
 test('text selection places its image anywhere in the view', () => {
   const selection = load('src/TextSelection.tsx', {
     'react': {}, 'react/jsx-runtime': {}, 'react-native': { StyleSheet: { create: (styles) => styles } },
+    './TextSelectionGesture': selectionGesture,
   })
   // A full-screen view with its image at the bottom, above 100 points of controls.
   assert.deepEqual(selection.fitImage({ width: 400, height: 800 }, 1000, 200, { y: 1 }, { bottom: 100 }),
@@ -1919,7 +2118,7 @@ test('createTextSession forwards options unchanged, validates enums and propagat
         },
       },
     },
-    './ScannerError': errors,
+    './TextRecognition': textRecognition, './ScannerError': errors,
     './ScanSession': sessionAdapter,
     './DocumentScanner': {}, './DocumentCropEditor': {}, './ImageViewer': {}, './ImagePager': {}, './PageThumbnail': {}, './CameraPermission': {}, './TextCamera': {}, './TextSelection': {},
     './TextSession': textSessionModule,
@@ -1970,4 +2169,456 @@ test('createTextSession forwards options unchanged, validates enums and propagat
   for (const symbol of ['TextSessionOptions', 'TextRecognitionOptions', 'TextScript']) {
     assert.match(indexSource, new RegExp(`export type \\{[^}]*\\b${symbol}\\b[^}]*\\}`), `src/index.ts must export ${symbol}`)
   }
+})
+
+test('text selection controller drives imperative tap, drag, cancel and capture replacement', () => {
+  const word = (text, x) => ({
+    text, line: 0, confidence: 1, bounds: { x, y: 0.5, width: 0.2, height: 0.1 },
+    corners: { topLeft: { x, y: 0.5 }, topRight: { x: x + 0.2, y: 0.5 }, bottomRight: { x: x + 0.2, y: 0.6 }, bottomLeft: { x, y: 0.6 } },
+  })
+  const first = { uri: 'data:1', width: 100, height: 100, words: [word('hello', 0.1), word('world', 0.4)] }
+  const second = { uri: 'data:2', width: 100, height: 100, words: [word('other', 0.1)] }
+  const reports = []
+  let latestSelected = new Set()
+  const controller = new selectionGesture.TextSelectionController((next) => { latestSelected = next })
+  const target = (capture) => ({
+    capture,
+    image: { left: 0, top: 0, width: 100, height: 100 },
+    onSelectionChange: (_words, text) => reports.push(text),
+  })
+
+  // Tap selects a word; tapping empty space clears and reports empty.
+  assert.equal(controller.tap({ x: 15, y: 55 }, target(first)), true)
+  assert.deepEqual(reports, ['hello'])
+  assert.equal(controller.tap({ x: 95, y: 5 }, target(first)), true)
+  assert.deepEqual(reports, ['hello', ''])
+  assert.equal(controller.tap({ x: 95, y: 5 }, target(first)), false)
+
+  // Drag adds both words; a cancelled removal drag restores the reported selection.
+  controller.begin({ x: 15, y: 55 }, target(first))
+  controller.move({ x: 55, y: 55 }, target(first))
+  controller.finish(target(first))
+  assert.deepEqual(reports, ['hello', '', 'hello world'])
+
+  controller.begin({ x: 15, y: 55 }, target(first))
+  controller.move({ x: 55, y: 55 }, target(first))
+  assert.equal(latestSelected.size, 0)
+  controller.cancel(target(first))
+  assert.equal(latestSelected.size, 2)
+  assert.deepEqual(reports, ['hello', '', 'hello world'])
+
+  // Capture replacement invalidates an active drag without reporting.
+  controller.begin({ x: 15, y: 55 }, target(first))
+  assert.equal(controller.move({ x: 55, y: 55 }, target(second)), false)
+  assert.equal(controller.finish(target(second)), false)
+  assert.deepEqual(reports, ['hello', '', 'hello world'])
+})
+
+test('session OCR cache evicts removed and superseded pages, guards late callbacks and clones cached words', async () => {
+  const mkWord = (text) => ({
+    text, line: 0, confidence: 0.9, bounds: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
+    corners: { topLeft: { x: 0.1, y: 0.2 }, topRight: { x: 0.4, y: 0.2 }, bottomRight: { x: 0.4, y: 0.25 }, bottomLeft: { x: 0.1, y: 0.25 } },
+  })
+  const page = (id, rev) => ({
+    id, revision: rev, readyRevision: rev, analyzing: false, rendering: false, ready: true,
+    corners: FULL_SESSION_CORNERS, options: { filter: 'none', removeShadows: true },
+  })
+  const fixture = sessionFixture(sourceSnapshot(1, { p1: page('p1', 1) }))
+  const pendingScans = []
+  fixture.native.readPageTextResult = (pageId, _options, onProgress) => {
+    const scan = { pageId, onProgress, cancelled: false }
+    pendingScans.push(scan)
+    return { cancel: () => { scan.cancelled = true } }
+  }
+  const session = fixture.create()
+
+  // First scan completes across two bands for revision 1; mutating an intermediate band's word before completion
+  // must not corrupt the cached result.
+  const firstEvents = []
+  session.readPageText('p1', undefined, (event) => {
+    firstEvents.push(event)
+    if (!event.done && event.words.length > 0) {
+      event.words[0].text = 'mutated-mid-scan'
+      event.words[0].bounds.x = 0.99
+    }
+  })
+  assert.equal(pendingScans.length, 1)
+  pendingScans[0].onProgress({ pageId: 'p1', revision: 1, band: { y: 0, height: 0.5 }, progress: 0.5, words: [mkWord('serial')], done: false })
+  pendingScans[0].onProgress({ pageId: 'p1', revision: 1, band: { y: 0.5, height: 0.5 }, progress: 1, words: [mkWord('42')], done: true })
+  assert.equal(firstEvents.length, 2)
+
+  // Mutating delivered final-band words must also not corrupt the cached replay.
+  firstEvents[1].words[0].text = 'mutated-final'
+  firstEvents[1].words.push(mkWord('extra'))
+  const cachedEvents = []
+  session.readPageText('p1', undefined, (event) => cachedEvents.push(event))
+  assert.equal(pendingScans.length, 1)
+  await new Promise((resolve) => queueMicrotask(resolve))
+  assert.equal(cachedEvents.length, 1)
+  assert.deepEqual(cachedEvents[0].words.map((w) => w.text), ['serial', '42'])
+  assert.equal(cachedEvents[0].words[0].bounds.x, 0.1)
+  cachedEvents[0].words[0].text = 'mutated-again'
+  const secondCached = []
+  session.readPageText('p1', undefined, (event) => secondCached.push(event))
+  await new Promise((resolve) => queueMicrotask(resolve))
+  assert.deepEqual(secondCached[0].words.map((w) => w.text), ['serial', '42'])
+
+  // Superseding readyRevision evicts the cached entry; a late completion for revision 1 is not re-admitted.
+  fixture.emit(sourceSnapshot(2, { p1: page('p1', 2) }))
+  fixture.frames.tick()
+  session.readPageText('p1', undefined, () => {})
+  assert.equal(pendingScans.length, 2)
+  pendingScans[1].onProgress({ pageId: 'p1', revision: 1, band: { y: 0, height: 1 }, progress: 1, words: [mkWord('stale')], done: true })
+  session.readPageText('p1', undefined, () => {})
+  assert.equal(pendingScans.length, 3)
+  pendingScans[2].onProgress({ pageId: 'p1', revision: 2, band: { y: 0, height: 1 }, progress: 1, words: [mkWord('fresh')], done: true })
+
+  // Removing the page evicts its cache entry and prevents late admission.
+  fixture.emit(sourceSnapshot(3, {}))
+  fixture.frames.tick()
+  session.readPageText('p1', undefined, () => {})
+  assert.equal(pendingScans.length, 4)
+  pendingScans[3].onProgress({ pageId: 'p1', revision: 2, band: { y: 0, height: 1 }, progress: 1, words: [mkWord('ghost')], done: true })
+
+  // Closing the session prevents late callbacks from repopulating the cache.
+  fixture.emit(sourceSnapshot(4, { p2: page('p2', 1) }))
+  fixture.frames.tick()
+  session.readPageText('p2', undefined, () => {})
+  assert.equal(pendingScans.length, 5)
+  const closing = session.close()
+  fixture.frames.tick()
+  pendingScans[4].onProgress({ pageId: 'p2', revision: 1, band: { y: 0, height: 1 }, progress: 1, words: [mkWord('after-close')], done: true })
+  fixture.finishClose()
+  await closing
+})
+
+test('session findText reads pages in order, stops at the first match and reports failures and aborts', async () => {
+  const mkWord = (text) => ({
+    text, line: 0, confidence: 0.9, bounds: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
+    corners: { topLeft: { x: 0.1, y: 0.2 }, topRight: { x: 0.4, y: 0.2 }, bottomRight: { x: 0.4, y: 0.25 }, bottomLeft: { x: 0.1, y: 0.25 } },
+  })
+  const fixture = sessionFixture(sourceSnapshot(1, { p1: sessionPage('p1'), p2: sessionPage('p2'), p3: sessionPage('p3') }))
+  const scans = []
+  fixture.native.readPageTextResult = (pageId, options, onProgress) => {
+    const scan = { pageId, options, onProgress, cancelled: false }
+    scans.push(scan)
+    return { cancel: () => { scan.cancelled = true } }
+  }
+  const session = fixture.create()
+  const band = (scan, words, done, failure) => scan.onProgress({
+    pageId: scan.pageId, revision: 1, band: { y: 0, height: 1 }, progress: done ? 1 : 0.5, words: words.map(mkWord), done, failure,
+  })
+  const settle = () => new Promise((resolve) => setImmediate(resolve))
+  const matcher = (words, pageId) => words.find((word) => word.text === 'SN42') ? `${pageId}:SN42` : undefined
+
+  const found = session.findText(['p1', 'p2', 'p3'], matcher, { includeCharacters: true })
+  assert.equal(scans.length, 1)
+  assert.equal(scans[0].pageId, 'p1')
+  assert.equal(scans[0].options.includeCharacters, true)
+  assert.equal('signal' in scans[0].options, false)
+  band(scans[0], ['other'], false)
+  band(scans[0], ['text'], true)
+  assert.equal(scans.length, 2)
+  assert.equal(scans[1].pageId, 'p2')
+  band(scans[1], ['SN42'], false)
+  assert.deepEqual(await found, { pageId: 'p2', revision: 1, match: 'p2:SN42' })
+  assert.equal(scans[1].cancelled, true)
+  assert.equal(scans.length, 2)
+
+  // The completed first page replays from the cache; no page matching resolves undefined.
+  const none = session.findText(['p1'], () => undefined, { includeCharacters: true })
+  await settle()
+  assert.equal(scans.length, 2)
+  assert.equal(await none, undefined)
+  assert.equal(await session.findText([], matcher), undefined)
+
+  const failed = session.findText(['p3'], matcher)
+  band(scans[2], [], true, { code: 'analysis/failed' })
+  await assert.rejects(failed, (error) => error.name === 'ScannerError' && error.code === 'analysis/failed')
+
+  const throwing = session.findText(['p3'], () => { throw new Error('matcher') })
+  band(scans[3], ['x'], false)
+  await assert.rejects(throwing, /matcher/)
+  assert.equal(scans[3].cancelled, true)
+
+  const controller = new AbortController()
+  const aborted = session.findText(['p3'], matcher, { signal: controller.signal })
+  controller.abort()
+  await assert.rejects(aborted, (error) => error.name === 'AbortError')
+  assert.equal(scans[4].cancelled, true)
+  band(scans[4], ['SN42'], true)
+
+  const preAborted = session.findText(['p3'], matcher, { signal: controller.signal })
+  await assert.rejects(preAborted, (error) => error.name === 'AbortError')
+  assert.equal(scans.length, 5)
+
+  await assert.rejects(
+    session.findText([], matcher, { recognition: { android: { script: 'bogus' } } }),
+    (error) => error.name === 'ScannerError' && error.code === 'input/invalid',
+  )
+
+  const midController = new AbortController()
+  const abortedInMatch = session.findText(['p2', 'p3'], () => {
+    midController.abort()
+    return undefined
+  }, { signal: midController.signal })
+  band(scans[5], ['x'], true)
+  await assert.rejects(abortedInMatch, (error) => error.name === 'AbortError')
+  assert.equal(scans.length, 6)
+
+  const closedDuring = session.findText(['p3'], matcher)
+  assert.equal(scans.length, 7)
+  const closing = session.close()
+  await assert.rejects(closedDuring, (error) => error.name === 'ScannerError' && error.code === 'processor/disposed')
+  assert.equal(scans[6].cancelled, true)
+  await assert.rejects(
+    session.findText(['p1'], matcher),
+    (error) => error.name === 'ScannerError' && error.code === 'processor/disposed',
+  )
+  fixture.finishClose()
+  await closing
+})
+
+test('example search matches phrases, stops on first matching band and cancels when hidden', () => {
+  const slots = []
+  const effects = []
+  let cursor = 0
+  const searchModule = load('example/hooks/usePageTextSearch.ts', {
+    'react': {
+      useState: (initial) => {
+        const index = cursor++
+        if (!(index in slots)) slots[index] = initial
+        return [slots[index], (next) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next }]
+      },
+      useRef: (initial) => {
+        const index = cursor++
+        if (!(index in slots)) slots[index] = { current: initial }
+        return slots[index]
+      },
+      useCallback: (fn) => fn,
+      useMemo: (fn) => fn(),
+      useLayoutEffect: (fn) => fn(),
+      useEffect: (fn, deps) => {
+        const index = cursor++
+        const prev = slots[index]
+        if (!prev || !deps || deps.some((value, i) => !Object.is(value, prev.deps[i]))) {
+          effects.push(() => {
+            prev?.cleanup?.()
+            slots[index] = { deps, cleanup: fn() }
+          })
+        }
+      },
+    },
+    'react-native': { Keyboard: { dismiss() {} } },
+    'react-native-document-scanner': { ScannerError: errors.ScannerError },
+  })
+
+  const word = (text, line, x, y) => ({
+    text, line, confidence: 1, bounds: { x, y, width: 0.25, height: 0.0625 },
+    corners: { topLeft: { x, y }, topRight: { x: x + 0.25, y }, bottomRight: { x: x + 0.25, y: y + 0.0625 }, bottomLeft: { x, y: y + 0.0625 } },
+  })
+  const phraseMatches = searchModule.findPhraseMatches(
+    [word('Serial', 0, 0.125, 0.125), word('No', 0, 0.375, 0.125), word('42', 0, 0.625, 0.125)],
+    'serial no',
+  )
+  assert.equal(phraseMatches.length, 1)
+  assert.equal(phraseMatches[0].text, 'Serial No')
+  assert.deepEqual(phraseMatches[0].bounds, { x: 0.125, y: 0.125, width: 0.5, height: 0.0625 })
+
+  const scans = []
+  const focused = []
+  const session = {
+    readPageText: (pageId, _options, onProgress) => {
+      const scan = { pageId, onProgress, cancelled: false }
+      scans.push(scan)
+      return { cancel: () => { scan.cancelled = true } }
+    },
+  }
+  const render = (visible = true) => {
+    cursor = 0
+    const result = searchModule.usePageTextSearch({
+      session, pageId: 'p1', readyRevision: 1, ready: true, visible,
+      onFocusMatch: (bounds) => focused.push(bounds),
+      onError: () => {},
+    })
+    while (effects.length > 0) effects.shift()()
+    return result
+  }
+
+  let state = render(true)
+  state.setQuery('serial no')
+  state = render(true)
+  state.runSearch()
+  assert.equal(scans.length, 1)
+  scans[0].onProgress({
+    pageId: 'p1', revision: 1, band: { y: 0, height: 0.3 }, progress: 0.3,
+    words: [word('Serial', 0, 0.1, 0.1), word('No', 0, 0.35, 0.1)], done: false,
+  })
+  assert.equal(scans[0].cancelled, true)
+  assert.equal(focused.length, 1)
+  state = render(true)
+  assert.equal(state.matches.length, 1)
+
+  // Closing and reopening search on the same page clears previous matches.
+  state.closeSearch()
+  state = render(true)
+  state.openSearch()
+  state = render(true)
+  assert.equal(state.open, true)
+  assert.equal(state.matches.length, 0)
+  assert.equal(state.activeMatch, undefined)
+
+  // Starting another scan and hiding the review cancels the active scan.
+  state = render(true)
+  state.setQuery('missing')
+  state = render(true)
+  state.runSearch()
+  assert.equal(scans.length, 2)
+  assert.equal(scans[1].cancelled, false)
+  render(false)
+  assert.equal(scans[1].cancelled, true)
+})
+
+test('disabling textReading cleans up imperative gesture handles so later taps do not alter selection', () => {
+  const fixture = sessionFixture()
+  const session = fixture.create()
+  const makeReact = () => {
+    const slots = []
+    let cursor = 0
+    const layoutCleanups = []
+    return {
+      begin: () => { cursor = 0 },
+      unmount: () => { while (layoutCleanups.length > 0) layoutCleanups.pop()() },
+      api: {
+        forwardRef: (render) => render,
+        useImperativeHandle: () => {},
+        useState: (initial) => {
+          const index = cursor++
+          if (!(index in slots)) slots[index] = initial
+          return [slots[index], (next) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next }]
+        },
+        useRef: (initial) => {
+          const index = cursor++
+          if (!(index in slots)) slots[index] = { current: initial }
+          return slots[index]
+        },
+        useMemo: (create, deps) => {
+          const index = cursor++
+          const prev = slots[index]
+          if (!prev || !deps || deps.some((value, i) => !Object.is(value, prev.deps[i]))) {
+            slots[index] = { value: create(), deps }
+          }
+          return slots[index].value
+        },
+        useLayoutEffect: (fn, deps) => {
+          const index = cursor++
+          const prev = slots[index]
+          if (!prev || !deps || deps.some((value, i) => !Object.is(value, prev.deps[i]))) {
+            prev?.cleanup?.()
+            const cleanup = fn()
+            slots[index] = { deps, cleanup }
+            if (cleanup) layoutCleanups.push(cleanup)
+          }
+        },
+        useEffect: () => {},
+      },
+    }
+  }
+
+  const jsxRuntime = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }
+  const nitroMock = { callback: (fn) => fn, getHostComponent: () => 'NativeView' }
+  const rnMock = {
+    StyleSheet: {
+      create: (styles) => styles,
+      absoluteFill: {},
+      flatten: (style) => (Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style ?? {}),
+    },
+    PanResponder: { create: () => ({ panHandlers: {} }) },
+    Image: 'Image',
+    View: 'View',
+    processColor: () => null,
+  }
+
+  const selectionReact = makeReact()
+  const { TextSelection } = load('src/TextSelection.tsx', {
+    'react': selectionReact.api,
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': rnMock,
+    './TextSelectionGesture': selectionGesture,
+  })
+  const overlayReact = makeReact()
+  const overlayModule = load('src/PageTextOverlay.tsx', {
+    'react': overlayReact.api,
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': rnMock,
+    './TextSelection': { TextSelection },
+  })
+  const viewerReact = makeReact()
+  const usePageTextReadingModule = load('src/usePageTextReading.tsx', {
+    'react': viewerReact.api,
+    'react/jsx-runtime': jsxRuntime,
+    'react-native-nitro-modules': nitroMock,
+    './PageTextOverlay': overlayModule,
+    './TextRecognition': textRecognition,
+  })
+  const { ImageViewer } = load('src/ImageViewer.tsx', {
+    'react': viewerReact.api,
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': rnMock,
+    'react-native-nitro-modules': nitroMock,
+    '../nitrogen/generated/shared/json/ImageViewerViewConfig.json': {},
+    './ScanSession': sessionAdapter,
+    './ScannerError': errors,
+    './usePageTextReading': usePageTextReadingModule,
+  })
+
+  const word = {
+    text: 'serial', line: 0, confidence: 1, bounds: { x: 0.1, y: 0.2, width: 0.4, height: 0.4 },
+    corners: { topLeft: { x: 0.1, y: 0.2 }, topRight: { x: 0.5, y: 0.2 }, bottomRight: { x: 0.5, y: 0.6 }, bottomLeft: { x: 0.1, y: 0.6 } },
+  }
+  const region = { x: 0, y: 0, width: 1, height: 1 }
+  const capture = { uri: 'data:1', width: 100, height: 100, region, words: [word] }
+  const picked = []
+
+  const renderAll = (textReading) => {
+    viewerReact.begin()
+    const tree = ImageViewer({
+      session,
+      pageId: 'p1',
+      textReading,
+      onTextSelectionChange: (_words, text) => picked.push(text),
+    }, null)
+    const [nativeView, overlayEl] = tree.props.children
+    if (!overlayEl) {
+      overlayReact.unmount()
+      selectionReact.unmount()
+      return { nativeView }
+    }
+    overlayReact.begin()
+    const overlayRoot = overlayModule.PageTextOverlay(overlayEl.props)
+    const clip = overlayRoot.props.children
+    if (clip) {
+      selectionReact.begin()
+      TextSelection(clip.props.children.props)
+    } else {
+      selectionReact.unmount()
+    }
+    return { nativeView, overlayRoot }
+  }
+
+  // Mount with textReading, lay out overlay, receive ready capture, and select word via native onTap.
+  let rendered = renderAll({ region })
+  rendered.overlayRoot.props.onLayout({ nativeEvent: { layout: { width: 100, height: 100 } } })
+  rendered.nativeView.props.onTextRead({ pageId: 'p1', status: 'ready', capture, box: region })
+  rendered = renderAll({ region })
+  rendered.nativeView.props.onTap(0.3, 0.4)
+  assert.deepEqual(picked, ['serial'])
+  assert.equal(session.getSelectedText(), 'serial')
+
+  // Disable textReading (unmounting overlay and selection); a subsequent native tap must not alter selection or session text.
+  rendered = renderAll(undefined)
+  rendered.nativeView.props.onTap(0.9, 0.9)
+  rendered.nativeView.props.onTap(0.3, 0.4)
+  assert.deepEqual(picked, ['serial'])
+  assert.equal(session.getSelectedText(), 'serial')
 })

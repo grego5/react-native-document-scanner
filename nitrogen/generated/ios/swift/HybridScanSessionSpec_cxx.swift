@@ -471,4 +471,28 @@ open class HybridScanSessionSpec_cxx {
       return bridge.create_Result_std__variant_ScanSessionObservation__ScannerFailure__(__exceptionPtr)
     }
   }
+  
+  @inline(__always)
+  public final func readPageTextResult(pageId: std.string, options: bridge.std__optional_PageTextScanOptions_, onProgress: bridge.Func_void_PageTextScanProgress) -> bridge.Result_std__variant_PageTextScanHandle__ScannerFailure__ {
+    do {
+      let __result = try self.__implementation.readPageTextResult(pageId: String(pageId), options: options.value, onProgress: { () -> (PageTextScanProgress) -> Void in
+        let __wrappedFunction = bridge.wrap_Func_void_PageTextScanProgress(onProgress)
+        return { (__progress: PageTextScanProgress) -> Void in
+          __wrappedFunction.call(__progress)
+        }
+      }())
+      let __resultCpp = { () -> bridge.std__variant_PageTextScanHandle__ScannerFailure_ in
+        switch __result {
+          case .first(let __value):
+            return bridge.create_std__variant_PageTextScanHandle__ScannerFailure_(__value)
+          case .second(let __value):
+            return bridge.create_std__variant_PageTextScanHandle__ScannerFailure_(__value)
+        }
+      }().variant
+      return bridge.create_Result_std__variant_PageTextScanHandle__ScannerFailure__(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__variant_PageTextScanHandle__ScannerFailure__(__exceptionPtr)
+    }
+  }
 }

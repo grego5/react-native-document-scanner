@@ -89,6 +89,26 @@ void JHybridImagePagerViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCla
     hybridView->setOnLoad(newProps->onLoad.get());
   }
   if (oldProps == nullptr
+        ? newProps->textReading.isProvided()
+        : !newProps->textReading.hasSameValue(oldProps->textReading)) {
+    hybridView->setTextReading(newProps->textReading.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onTextRead.isProvided()
+        : !newProps->onTextRead.hasSameValue(oldProps->onTextRead)) {
+    hybridView->setOnTextRead(newProps->onTextRead.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onTap.isProvided()
+        : !newProps->onTap.hasSameValue(oldProps->onTap)) {
+    hybridView->setOnTap(newProps->onTap.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onLongPressDrag.isProvided()
+        : !newProps->onLongPressDrag.hasSameValue(oldProps->onLongPressDrag)) {
+    hybridView->setOnLongPressDrag(newProps->onLongPressDrag.get());
+  }
+  if (oldProps == nullptr
         ? newProps->onError.isProvided()
         : !newProps->onError.hasSameValue(oldProps->onError)) {
     hybridView->setOnError(newProps->onError.get());

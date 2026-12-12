@@ -188,9 +188,10 @@ export interface TextWord {
 }
 
 /**
- * A still of the region for picking text: the sharpest recent frame, in focus where the camera could focus, and every
- * word recognized in it. `uri` is a greyscale JPEG data URI of `width` by `height` pixels showing `region` of the view,
- * for a preview: nothing is written to storage, so nothing needs cleaning up.
+ * A still of the region for picking text, and every word recognized in it. From a text session it is the sharpest
+ * recent frame, in focus where the camera could focus, in greyscale; from a page read in `ImagePager` or `ImageViewer`
+ * it is the page's own pixels under the box and a margin around it, in colour. `uri` is a JPEG data URI of `width` by `height` pixels showing
+ * `region` of the view, for a preview: nothing is written to storage, so nothing needs cleaning up.
  */
 export interface TextCapture {
   uri: string

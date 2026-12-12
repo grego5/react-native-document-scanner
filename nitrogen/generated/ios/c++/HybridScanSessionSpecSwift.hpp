@@ -52,6 +52,30 @@ namespace margelo::nitro::documentscanner { struct CaptureQuality; }
 namespace margelo::nitro::documentscanner { struct ScanSessionObservation; }
 // Forward declaration of `ScanSessionChange` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
+// Forward declaration of `PageTextScanHandle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanHandle; }
+// Forward declaration of `PageTextScanOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanOptions; }
+// Forward declaration of `TextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRecognitionOptions; }
+// Forward declaration of `AndroidTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct AndroidTextRecognitionOptions; }
+// Forward declaration of `TextScript` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextScript; }
+// Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `TextRecognitionLevel` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
+// Forward declaration of `PageTextScanProgress` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanProgress; }
+// Forward declaration of `PageTextBand` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBand; }
+// Forward declaration of `TextWord` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextWord; }
+// Forward declaration of `TextRegion` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextRegion; }
+// Forward declaration of `TextCharacter` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextCharacter; }
 
 #include <string>
 #include "ScannerFailure.hpp"
@@ -80,6 +104,18 @@ namespace margelo::nitro::documentscanner { struct ScanSessionChange; }
 #include "ScanSessionObservation.hpp"
 #include <functional>
 #include "ScanSessionChange.hpp"
+#include "PageTextScanHandle.hpp"
+#include "PageTextScanOptions.hpp"
+#include "TextRecognitionOptions.hpp"
+#include "AndroidTextRecognitionOptions.hpp"
+#include "TextScript.hpp"
+#include "IosTextRecognitionOptions.hpp"
+#include "TextRecognitionLevel.hpp"
+#include "PageTextScanProgress.hpp"
+#include "PageTextBand.hpp"
+#include "TextWord.hpp"
+#include "TextRegion.hpp"
+#include "TextCharacter.hpp"
 
 #include "ReactNativeDocumentScanner-Swift-Cxx-Umbrella.hpp"
 
@@ -229,6 +265,14 @@ namespace margelo::nitro::documentscanner {
     }
     inline std::variant<ScanSessionObservation, ScannerFailure> observeResult(const std::function<void(const ScanSessionChange& /* change */)>& onChange) override {
       auto __result = _swiftPart.observeResult(onChange);
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::variant<PageTextScanHandle, ScannerFailure> readPageTextResult(const std::string& pageId, const std::optional<PageTextScanOptions>& options, const std::function<void(const PageTextScanProgress& /* progress */)>& onProgress) override {
+      auto __result = _swiftPart.readPageTextResult(pageId, options, onProgress);
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

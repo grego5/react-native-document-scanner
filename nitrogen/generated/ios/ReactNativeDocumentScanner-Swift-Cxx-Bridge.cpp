@@ -271,6 +271,22 @@ namespace margelo::nitro::documentscanner::bridge::swift {
     };
   }
   
+  // pragma MARK: std::function<void(const PageTextRead& /* read */)>
+  Func_void_PageTextRead create_Func_void_PageTextRead(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = ReactNativeDocumentScanner::Func_void_PageTextRead::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const PageTextRead& read) mutable -> void {
+      swiftClosure.call(read);
+    };
+  }
+  
+  // pragma MARK: std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>
+  Func_void_LongPressDragPhase_double_double create_Func_void_LongPressDragPhase_double_double(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = ReactNativeDocumentScanner::Func_void_LongPressDragPhase_double_double::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](LongPressDragPhase phase, double x, double y) mutable -> void {
+      swiftClosure.call(static_cast<int>(phase), x, y);
+    };
+  }
+  
   // pragma MARK: std::shared_ptr<HybridImagePagerViewSpec>
   std::shared_ptr<HybridImagePagerViewSpec> create_std__shared_ptr_HybridImagePagerViewSpec_(void* NON_NULL swiftUnsafePointer) noexcept {
     ReactNativeDocumentScanner::HybridImagePagerViewSpec_cxx swiftPart = ReactNativeDocumentScanner::HybridImagePagerViewSpec_cxx::fromUnsafe(swiftUnsafePointer);
@@ -332,6 +348,14 @@ namespace margelo::nitro::documentscanner::bridge::swift {
     auto swiftClosure = ReactNativeDocumentScanner::Func_void_ScanSessionChange::fromUnsafe(swiftClosureWrapper);
     return [swiftClosure = std::move(swiftClosure)](const ScanSessionChange& change) mutable -> void {
       swiftClosure.call(change);
+    };
+  }
+  
+  // pragma MARK: std::function<void(const PageTextScanProgress& /* progress */)>
+  Func_void_PageTextScanProgress create_Func_void_PageTextScanProgress(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = ReactNativeDocumentScanner::Func_void_PageTextScanProgress::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const PageTextScanProgress& progress) mutable -> void {
+      swiftClosure.call(progress);
     };
   }
   

@@ -1,14 +1,19 @@
 import type { DocumentFilter, DocumentCorners } from './DocumentScannerProcessor.nitro'
 import type {
   ImportImageOptions,
+  PageTextScanHandle,
+  PageTextScanOptions,
+  PageTextScanProgress,
   SessionPdfOptions,
   ScanSessionChange,
   ScanPageMetadata as NativePageMetadata,
   ScanSession as NativeScanSession,
   ScanSessionSnapshot as NativeSnapshot,
 } from './ScanSession.nitro'
+import type { TextWord } from './TextCamera.nitro'
 import { ScannerError, scannerOperation, scannerValue, unwrapScannerResult } from './ScannerError'
 import type { ScannerFailure } from './ScannerFailure'
+import { validateTextRecognition } from './TextRecognition'
 
 type Immutable<T> = T extends object ? { readonly [Key in keyof T]: Immutable<T[Key]> } : T
 export type ScanPageMetadata = Immutable<NativePageMetadata>
@@ -28,6 +33,25 @@ export type ImportImageOutcome =
 export interface LibraryImportOptions extends ImportImageOptions {
   maxCount?: number
 }
+
+/** Options for `ScanSession.findText`: the page read's own options, and a signal that stops the search. */
+export interface PageTextFindOptions extends PageTextScanOptions {
+  /** Aborting cancels the read in progress and rejects with the signal's reason. */
+  signal?: AbortSignal
+}
+
+/** The first match `findText` found: the page and page revision it was read from, and what the matcher returned. */
+export interface PageTextFound<T> {
+  readonly pageId: string
+  readonly revision: number
+  readonly match: T
+}
+
+/**
+ * Looks for a match in words read from one page. Each call gets whole lines, in reading order, with their
+ * coordinates as fractions of the full page; a line is never split between calls. Returns undefined for no match.
+ */
+export type PageTextMatcher<T> = (words: readonly TextWord[], pageId: string) => T | undefined
 
 // Pending state can reuse the frozen order from the last publication.
 type PendingSnapshot = Omit<NativeSnapshot, 'pageIds'> & { readonly pageIds: readonly string[] }
@@ -64,6 +88,30 @@ export interface ScanSession {
    * `maxCount` limits the selection; omitted, the system maximum applies.
    */
   importFromLibrary(options?: LibraryImportOptions): Promise<string[]>
+  /**
+   * The text last selected from a read page in an `ImagePager` or `ImageViewer` showing this session; empty before any.
+   * It stays readable after `close()`, so a host can insert it once the scanner is gone. A new selection, an emptied
+   * one included, replaces it.
+   */
+  getSelectedText(): string
+  /** Replaces the selected text, as a host clearing it once used. */
+  setSelectedText(text: string): void
+  /**
+   * Scans `pageId` in horizontal bands, emitting `onProgress` as each band starts and finishes (with `band.y` and
+   * `band.height` for animating the read position) and caching completed words per page revision and options. A
+   * failed scan ends with `done` and `failure` and is not cached.
+   */
+  readPageText(
+    pageId: string,
+    options: PageTextScanOptions | undefined,
+    onProgress: (progress: PageTextScanProgress) => void,
+  ): PageTextScanHandle
+  /**
+   * Reads `pageIds` in order with `readPageText`, passing each band's words to `match`, and resolves with the first
+   * match, cancelling the rest of the read; undefined when no page matched. Completed page reads are cached as by
+   * `readPageText`, so searching again reuses them. Rejects with a failed read's error or one `match` throws.
+   */
+  findText<T>(pageIds: readonly string[], match: PageTextMatcher<T>, options?: PageTextFindOptions): Promise<PageTextFound<T> | undefined>
   close(): Promise<void>
 }
 
@@ -76,6 +124,14 @@ interface Frames {
 const platformFrames: Frames = {
   request: (callback) => requestAnimationFrame(callback),
   cancel: (id) => cancelAnimationFrame(id),
+}
+
+/** React Native's AbortSignal can abort without a reason. */
+function abortReason(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason
+  const error = new Error('Aborted')
+  error.name = 'AbortError'
+  return error
 }
 
 function report(error: unknown): void {
@@ -117,6 +173,77 @@ function freezeInDev<T extends object>(value: T): Readonly<T> {
   return __DEV__ ? Object.freeze(value) : value
 }
 
+function cloneCorners(corners: TextWord['corners']): TextWord['corners'] {
+  return {
+    topLeft: { x: corners.topLeft.x, y: corners.topLeft.y },
+    topRight: { x: corners.topRight.x, y: corners.topRight.y },
+    bottomRight: { x: corners.bottomRight.x, y: corners.bottomRight.y },
+    bottomLeft: { x: corners.bottomLeft.x, y: corners.bottomLeft.y },
+  }
+}
+
+function cloneRegion(region: TextWord['bounds']): TextWord['bounds'] {
+  return { x: region.x, y: region.y, width: region.width, height: region.height }
+}
+
+function cloneTextWord(word: TextWord): TextWord {
+  return {
+    text: word.text,
+    bounds: cloneRegion(word.bounds),
+    corners: cloneCorners(word.corners),
+    line: word.line,
+    confidence: word.confidence,
+    ...(word.characters !== undefined
+      ? {
+          characters: word.characters.map((ch) => ({
+            text: ch.text,
+            bounds: cloneRegion(ch.bounds),
+            corners: cloneCorners(ch.corners),
+            confidence: ch.confidence,
+          })),
+        }
+      : {}),
+  }
+}
+
+function cloneTextWords(words: readonly TextWord[]): TextWord[] {
+  const copy = new Array<TextWord>(words.length)
+  for (let i = 0; i < words.length; i++) copy[i] = cloneTextWord(words[i]!)
+  return copy
+}
+
+function freezeTextWordsInDev(words: TextWord[]): readonly TextWord[] {
+  if (!__DEV__) return words
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!
+    Object.freeze(word.bounds)
+    Object.freeze(word.corners.topLeft)
+    Object.freeze(word.corners.topRight)
+    Object.freeze(word.corners.bottomRight)
+    Object.freeze(word.corners.bottomLeft)
+    Object.freeze(word.corners)
+    if (word.characters !== undefined) {
+      for (let j = 0; j < word.characters.length; j++) {
+        const ch = word.characters[j]!
+        Object.freeze(ch.bounds)
+        Object.freeze(ch.corners.topLeft)
+        Object.freeze(ch.corners.topRight)
+        Object.freeze(ch.corners.bottomRight)
+        Object.freeze(ch.corners.bottomLeft)
+        Object.freeze(ch.corners)
+        Object.freeze(ch)
+      }
+      Object.freeze(word.characters)
+    }
+    Object.freeze(word)
+  }
+  return Object.freeze(words)
+}
+
+function pageTextCacheKey(options: PageTextScanOptions | undefined): string {
+  return JSON.stringify([options?.includeCharacters === true, options?.recognition ?? null])
+}
+
 function immutableCopy<T>(value: T): Immutable<T> {
   // These casts retain the relationship between a plain transport value and its recursively copied type.
   if (Array.isArray(value)) return freezeInDev(value.map((item: unknown) => immutableCopy(item))) as Immutable<T>
@@ -148,6 +275,9 @@ class SessionStore implements ScanSession {
   private released = false
   private frame: number | undefined
   private closePromise: Promise<void> | undefined
+  private selectedText = ''
+  private pageTextCache = new Map<string, { revision: number; key: string; words: readonly TextWord[] }>()
+  private readonly activeFinds = new Set<() => void>()
   private readonly unsubscribeNative: () => void
   private readonly listeners = new Set<{ listener: () => void; version: number }>()
 
@@ -342,7 +472,10 @@ class SessionStore implements ScanSession {
     this.pending = undefined
     this.pendingOwnsPages = false
     this.pendingOwnsPageIds = false
-    if (next !== undefined) this.published = this.snapshot(next, this.published.version + 1)
+    if (next !== undefined) {
+      this.published = this.snapshot(next, this.published.version + 1)
+      this.prunePageTextCache(this.published)
+    }
     // Install first. New listeners during notification already read this version and are not replayed.
     for (const entry of this.listeners) {
       if (!this.listeners.has(entry) || entry.version >= this.published.version) continue
@@ -352,9 +485,29 @@ class SessionStore implements ScanSession {
     if (this.published.closed) this.release()
   }
 
+  private prunePageTextCache(snapshot: ScanSessionSnapshot): void {
+    if (snapshot.closed) {
+      this.pageTextCache.clear()
+      return
+    }
+    for (const [pageId, entry] of this.pageTextCache) {
+      const page = snapshot.pages[pageId]
+      if (page === undefined || (page.readyRevision !== undefined && page.readyRevision !== entry.revision)) {
+        this.pageTextCache.delete(pageId)
+      }
+    }
+  }
+
+  private disposeFinds(): void {
+    for (const dispose of this.activeFinds) dispose()
+    this.activeFinds.clear()
+  }
+
   private release(): void {
     if (this.released) return
     this.released = true
+    this.pageTextCache.clear()
+    this.disposeFinds()
     if (this.frame !== undefined) this.frames.cancel(this.frame)
     this.frame = undefined
     this.pending = undefined
@@ -425,7 +578,180 @@ class SessionStore implements ScanSession {
     scannerOperation(() => this.native.importFromLibraryResult(options, maxCount), 'image/load-failed')
       .then((pageIds) => { this.synchronize(); return pageIds })
 
+  getSelectedText = (): string => this.selectedText
+
+  setSelectedText = (text: string): void => { this.selectedText = text }
+
+  private getCachedPageText(pageId: string, key: string): { revision: number; key: string; words: readonly TextWord[] } | undefined {
+    if (this.released || this.closePromise !== undefined) return undefined
+    const cached = this.pageTextCache.get(pageId)
+    if (cached === undefined || cached.key !== key) return undefined
+    const current = this.pending ?? this.published
+    const currentRevision = !current.closed ? current.pages[pageId]?.readyRevision : undefined
+    return currentRevision !== undefined && cached.revision === currentRevision ? cached : undefined
+  }
+
+  private startNativePageTextScan(
+    pageId: string,
+    options: PageTextScanOptions | undefined,
+    key: string,
+    onProgress: (progress: PageTextScanProgress) => void,
+  ): PageTextScanHandle {
+    let cancelled = false
+    const accumulated: TextWord[] = []
+    const handle = scannerValue(
+      () => unwrapScannerResult(this.native.readPageTextResult(pageId, options, (event) => {
+        if (cancelled) return
+        for (let i = 0; i < event.words.length; i++) accumulated.push(cloneTextWord(event.words[i]!))
+        if (event.done && event.failure === undefined && event.revision >= 0 && !this.released && this.closePromise === undefined) {
+          const current = this.pending ?? this.published
+          const currentPage = !current.closed ? current.pages[pageId] : undefined
+          if (currentPage !== undefined && currentPage.readyRevision === event.revision) {
+            this.pageTextCache.set(pageId, { revision: event.revision, key, words: freezeTextWordsInDev(accumulated) })
+          }
+        }
+        onProgress(event)
+      })),
+      'processor/unavailable',
+    )
+    return {
+      cancel: () => {
+        if (cancelled) return
+        cancelled = true
+        handle.cancel()
+      },
+    }
+  }
+
+  readPageText = (
+    pageId: string,
+    options: PageTextScanOptions | undefined,
+    onProgress: (progress: PageTextScanProgress) => void,
+  ): PageTextScanHandle => {
+    validateTextRecognition(options?.recognition)
+    const key = pageTextCacheKey(options)
+    const cached = this.getCachedPageText(pageId, key)
+    if (cached !== undefined) {
+      let cancelled = false
+      queueMicrotask(() => {
+        if (!cancelled && !this.released) {
+          onProgress({
+            pageId,
+            revision: cached.revision,
+            band: { y: 0, height: 1 },
+            progress: 1,
+            words: cloneTextWords(cached.words),
+            done: true,
+          })
+        }
+      })
+      return { cancel: () => { cancelled = true } }
+    }
+    return this.startNativePageTextScan(pageId, options, key, onProgress)
+  }
+
+  findText = <T,>(
+    pageIds: readonly string[],
+    match: PageTextMatcher<T>,
+    { signal, ...options }: PageTextFindOptions = {},
+  ): Promise<PageTextFound<T> | undefined> => new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortReason(signal))
+      return
+    }
+    validateTextRecognition(options.recognition)
+    if (this.released || this.closePromise !== undefined) {
+      reject(new ScannerError('processor/disposed'))
+      return
+    }
+    const key = pageTextCacheKey(options)
+    const ids = [...pageIds]
+    let index = 0
+    let handle: PageTextScanHandle | undefined
+    let settled = false
+    let reads = 0
+    const settle = (finish: () => void) => {
+      if (settled) return
+      settled = true
+      this.activeFinds.delete(dispose)
+      signal?.removeEventListener('abort', abort)
+      handle?.cancel()
+      handle = undefined
+      finish()
+    }
+    function abort() { settle(() => reject(abortReason(signal!))) }
+    const dispose = () => { settle(() => reject(new ScannerError('processor/disposed'))) }
+    const readNext = () => {
+      while (!settled) {
+        const pageId = ids[index++]
+        if (pageId === undefined) {
+          settle(() => resolve(undefined))
+          return
+        }
+        const cached = this.getCachedPageText(pageId, key)
+        if (cached !== undefined) {
+          let found: T | undefined
+          try {
+            found = cached.words.length > 0 ? match(cached.words, pageId) : undefined
+          } catch (error) {
+            settle(() => reject(error))
+            return
+          }
+          if (settled) return
+          if (found !== undefined) {
+            const result = { pageId, revision: cached.revision, match: found }
+            settle(() => resolve(result))
+            return
+          }
+          continue
+        }
+        const read = ++reads
+        let reading: PageTextScanHandle
+        try {
+          reading = this.startNativePageTextScan(pageId, options, key, (event) => {
+            if (settled || read !== reads) return
+            let found: T | undefined
+            try {
+              found = event.words.length > 0 ? match(event.words, pageId) : undefined
+            } catch (error) {
+              settle(() => reject(error))
+              return
+            }
+            if (settled) return
+            if (found !== undefined) {
+              const result = { pageId, revision: event.revision, match: found }
+              settle(() => resolve(result))
+            } else if (event.done) {
+              handle = undefined
+              const failure = event.failure
+              if (failure) {
+                settle(() => {
+                  try { unwrapScannerResult(failure) }
+                  catch (error) { reject(error) }
+                })
+              } else {
+                readNext()
+              }
+            }
+          })
+        } catch (error) {
+          settle(() => reject(error))
+          return
+        }
+        // A read that reported its end before returning has already settled or moved on to the next page.
+        if (settled) reading.cancel()
+        else if (read === reads) handle = reading
+        return
+      }
+    }
+    this.activeFinds.add(dispose)
+    signal?.addEventListener('abort', abort)
+    readNext()
+  })
+
   close = (): Promise<void> => {
+    this.pageTextCache.clear()
+    this.disposeFinds()
     if (this.closePromise !== undefined) return this.closePromise
     // Invoke native immediately, before yielding. Its close marks ownership closed at admission.
     this.closePromise = this.runCommand(() => this.native.closeResult()).then(

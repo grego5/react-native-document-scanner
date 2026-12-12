@@ -8,21 +8,21 @@
 import NitroModules
 
 /**
- * Wraps a Swift `(_ width: Double, _ height: Double) -> Void` as a class.
+ * Wraps a Swift `(_ x: Double, _ y: Double) -> Void` as a class.
  * This class can be used from C++, e.g. to wrap the Swift closure as a `std::function`.
  */
 public final class Func_void_double_double {
   public typealias bridge = margelo.nitro.documentscanner.bridge.swift
 
-  private let closure: (_ width: Double, _ height: Double) -> Void
+  private let closure: (_ x: Double, _ y: Double) -> Void
 
-  public init(_ closure: @escaping (_ width: Double, _ height: Double) -> Void) {
+  public init(_ closure: @escaping (_ x: Double, _ y: Double) -> Void) {
     self.closure = closure
   }
 
   @inline(__always)
-  public func call(width: Double, height: Double) -> Void {
-    self.closure(width, height)
+  public func call(x: Double, y: Double) -> Void {
+    self.closure(x, y)
   }
 
   /**

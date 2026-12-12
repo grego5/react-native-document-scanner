@@ -30,7 +30,7 @@ final class TextCaptureTests: XCTestCase {
                   crop: LumaCrop(width: 4, height: 2, bytes: [UInt8](repeating: UInt8(id), count: 8)))
   }
 
-  private func word(_ text: String, characters: [TextCharacter]? = nil) -> TextWord {
+  private static func word(_ text: String, characters: [TextCharacter]? = nil) -> TextWord {
     let p = DocumentPoint(x: 0, y: 0)
     return TextWord(text: text, bounds: TextRegion(x: 0, y: 0, width: 0, height: 0),
                     corners: DocumentCorners(topLeft: p, topRight: p, bottomRight: p, bottomLeft: p),
@@ -84,8 +84,8 @@ final class TextCaptureTests: XCTestCase {
     // Lines and words arrive out of order, as Vision may give them.
     let lines = [
       ReadTextLine(corners: box(10, 60, 80, 20), confidence: 0.5,
-                   words: [("world", box(50, 60, 40, 20)), ("hello", box(10, 60, 30, 20))]),
-      ReadTextLine(corners: box(10, 10, 80, 20), confidence: 0.9, words: [("TITLE", box(10, 10, 50, 20))]),
+                   words: [("world", box(50, 60, 40, 20), []), ("hello", box(10, 60, 30, 20), [])]),
+      ReadTextLine(corners: box(10, 10, 80, 20), confidence: 0.9, words: [("TITLE", box(10, 10, 50, 20), [])]),
     ]
     let words = textWords(lines, width: 100, height: 100)
     XCTAssertEqual(words.map(\.text), ["TITLE", "hello", "world"])
@@ -105,12 +105,11 @@ final class TextCaptureTests: XCTestCase {
   private func work(_ texts: [Int: [String]]) -> (TextCaptureWork, Reads) {
     let work = TextCaptureWork()
     let reads = Reads()
-    let word = word
     work.recognizeCapture = { crop, _, _ in
       let id = Int(crop.bytes[0])
       reads.ids.append(id)
       guard let words = texts[id] else { throw NSError(domain: "test", code: 1) }
-      return words.map(word)
+      return words.map { Self.word($0) }
     }
     work.encode = { crop in "data:\(crop.bytes[0])" }
     return (work, reads)
@@ -283,7 +282,7 @@ final class TextCaptureTests: XCTestCase {
     XCTAssertEqual(camera.timeout, 500)
     XCTAssertEqual(camera.includeCharacters, true)
     XCTAssertTrue(camera.session === session)
-    camera.done?(TextCapture(uri: "data:x", width: 4, height: 2, region: region, words: [word("hi")]), nil)
+    camera.done?(TextCapture(uri: "data:x", width: 4, height: 2, region: region, words: [Self.word("hi")]), nil)
     waitUntil("capture") { result != nil }
     guard case .second(let snapshot) = result else { return XCTFail() }
     XCTAssertEqual(snapshot.capture?.uri, "data:x")
@@ -393,10 +392,9 @@ final class TextCaptureTests: XCTestCase {
   func testSwitchingRecognitionConfigInvalidatesReadCacheWhileKeepingFrames() {
     let work = TextCaptureWork()
     var calls: [TextRecognitionConfig] = []
-    let word = word
     work.recognizeCapture = { _, _, config in
       calls.append(config)
-      return config.recognitionLevel == .fast ? [word("fast")] : [word("accurate")]
+      return config.recognitionLevel == .fast ? [Self.word("fast")] : [Self.word("accurate")]
     }
     work.encode = { crop in "data:\(crop.bytes[0])" }
     work.keep(frame(1, time: 0, sharpness: 5), target: target())

@@ -24,6 +24,9 @@
 #include <optional>
 #include "ImagePagerDirection.hpp"
 #include <functional>
+#include "TextReadingOptions.hpp"
+#include "PageTextRead.hpp"
+#include "LongPressDragPhase.hpp"
 #include "ScannerFailure.hpp"
 #include "HybridImagePagerViewSpec.hpp"
 
@@ -54,6 +57,10 @@ namespace margelo::nitro::documentscanner::views {
     nitro::ReactProp<std::optional<bool>> swipeEnabled;
     nitro::ReactProp<std::optional<std::function<void(const std::string& /* pageId */)>>> onPageChange;
     nitro::ReactProp<std::optional<std::function<void(const std::string& /* pageId */)>>> onLoad;
+    nitro::ReactProp<std::optional<TextReadingOptions>> textReading;
+    nitro::ReactProp<std::optional<std::function<void(const PageTextRead& /* read */)>>> onTextRead;
+    nitro::ReactProp<std::optional<std::function<void(double /* x */, double /* y */)>>> onTap;
+    nitro::ReactProp<std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>> onLongPressDrag;
     nitro::ReactProp<std::optional<std::function<void(const ScannerFailure& /* failure */)>>> onError;
     nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridImagePagerViewSpec>& /* ref */)>>> hybridRef;
 
@@ -66,6 +73,10 @@ namespace margelo::nitro::documentscanner::views {
              swipeEnabled.hasSameValue(other.swipeEnabled) &&
              onPageChange.hasSameValue(other.onPageChange) &&
              onLoad.hasSameValue(other.onLoad) &&
+             textReading.hasSameValue(other.textReading) &&
+             onTextRead.hasSameValue(other.onTextRead) &&
+             onTap.hasSameValue(other.onTap) &&
+             onLongPressDrag.hasSameValue(other.onLongPressDrag) &&
              onError.hasSameValue(other.onError) &&
              hybridRef.hasSameValue(other.hybridRef);
     }
@@ -79,6 +90,10 @@ namespace margelo::nitro::documentscanner::views {
              swipeEnabled.isProvided() ||
              onPageChange.isProvided() ||
              onLoad.isProvided() ||
+             textReading.isProvided() ||
+             onTextRead.isProvided() ||
+             onTap.isProvided() ||
+             onLongPressDrag.isProvided() ||
              onError.isProvided() ||
              hybridRef.isProvided();
     }

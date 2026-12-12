@@ -285,6 +285,119 @@ open class HybridImagePagerViewSpec_cxx {
     }
   }
   
+  public final var textReading: bridge.std__optional_TextReadingOptions_ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_TextReadingOptions_ in
+        if let __unwrappedValue = self.__implementation.textReading {
+          return bridge.create_std__optional_TextReadingOptions_(__unwrappedValue)
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.textReading = newValue.value
+    }
+  }
+  
+  public final var onTextRead: bridge.std__optional_std__function_void_const_PageTextRead_____read______ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_std__function_void_const_PageTextRead_____read______ in
+        if let __unwrappedValue = self.__implementation.onTextRead {
+          return bridge.create_std__optional_std__function_void_const_PageTextRead_____read______({ () -> bridge.Func_void_PageTextRead in
+            let __closureWrapper = Func_void_PageTextRead(__unwrappedValue)
+            return bridge.create_Func_void_PageTextRead(__closureWrapper.toUnsafe())
+          }())
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onTextRead = { () -> ((_ read: PageTextRead) -> Void)? in
+        if bridge.has_value_std__optional_std__function_void_const_PageTextRead_____read______(newValue) {
+          let __unwrapped = bridge.get_std__optional_std__function_void_const_PageTextRead_____read______(newValue)
+          return { () -> (PageTextRead) -> Void in
+            let __wrappedFunction = bridge.wrap_Func_void_PageTextRead(__unwrapped)
+            return { (__read: PageTextRead) -> Void in
+              __wrappedFunction.call(__read)
+            }
+          }()
+        } else {
+          return nil
+        }
+      }()
+    }
+  }
+  
+  public final var onTap: bridge.std__optional_std__function_void_double____x_____double____y______ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_std__function_void_double____x_____double____y______ in
+        if let __unwrappedValue = self.__implementation.onTap {
+          return bridge.create_std__optional_std__function_void_double____x_____double____y______({ () -> bridge.Func_void_double_double in
+            let __closureWrapper = Func_void_double_double(__unwrappedValue)
+            return bridge.create_Func_void_double_double(__closureWrapper.toUnsafe())
+          }())
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onTap = { () -> ((_ x: Double, _ y: Double) -> Void)? in
+        if bridge.has_value_std__optional_std__function_void_double____x_____double____y______(newValue) {
+          let __unwrapped = bridge.get_std__optional_std__function_void_double____x_____double____y______(newValue)
+          return { () -> (Double, Double) -> Void in
+            let __wrappedFunction = bridge.wrap_Func_void_double_double(__unwrapped)
+            return { (__x: Double, __y: Double) -> Void in
+              __wrappedFunction.call(__x, __y)
+            }
+          }()
+        } else {
+          return nil
+        }
+      }()
+    }
+  }
+  
+  public final var onLongPressDrag: bridge.std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______ in
+        if let __unwrappedValue = self.__implementation.onLongPressDrag {
+          return bridge.create_std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______({ () -> bridge.Func_void_LongPressDragPhase_double_double in
+            let __closureWrapper = Func_void_LongPressDragPhase_double_double(__unwrappedValue)
+            return bridge.create_Func_void_LongPressDragPhase_double_double(__closureWrapper.toUnsafe())
+          }())
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onLongPressDrag = { () -> ((_ phase: LongPressDragPhase, _ x: Double, _ y: Double) -> Void)? in
+        if bridge.has_value_std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______(newValue) {
+          let __unwrapped = bridge.get_std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______(newValue)
+          return { () -> (LongPressDragPhase, Double, Double) -> Void in
+            let __wrappedFunction = bridge.wrap_Func_void_LongPressDragPhase_double_double(__unwrapped)
+            return { (__phase: LongPressDragPhase, __x: Double, __y: Double) -> Void in
+              __wrappedFunction.call(__phase.rawValue, __x, __y)
+            }
+          }()
+        } else {
+          return nil
+        }
+      }()
+    }
+  }
+  
   public final var onError: bridge.std__optional_std__function_void_const_ScannerFailure_____failure______ {
     @inline(__always)
     get {
@@ -318,6 +431,57 @@ open class HybridImagePagerViewSpec_cxx {
   }
 
   // Methods
+  @inline(__always)
+  public final func startTextReading() -> bridge.Result_void_ {
+    do {
+      try self.__implementation.startTextReading()
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func stopTextReading() -> bridge.Result_void_ {
+    do {
+      try self.__implementation.stopTextReading()
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func focusRegion(region: TextRegion) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.focusRegion(region: region)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func getImageFrame() -> bridge.Result_std__optional_ImageFrame__ {
+    do {
+      let __result = try self.__implementation.getImageFrame()
+      let __resultCpp = { () -> bridge.std__optional_ImageFrame_ in
+        if let __unwrappedValue = __result {
+          return bridge.create_std__optional_ImageFrame_(__unwrappedValue)
+        } else {
+          return .init()
+        }
+      }()
+      return bridge.create_Result_std__optional_ImageFrame__(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__optional_ImageFrame__(__exceptionPtr)
+    }
+  }
+  
   public final func getView() -> UnsafeMutableRawPointer {
     return Unmanaged.passRetained(__implementation.view).toOpaque()
   }

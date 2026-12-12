@@ -20,8 +20,48 @@ internal class ImagePagerView(
   private val onImageLoaded: (uri: String) -> Unit,
   /** The current page could not be loaded. */
   private val onImageFailed: (error: ScannerException) -> Unit,
+  /** Reading text on a page changed; see [PageTextReading]. */
+  private val onTextRead: (pageId: String, status: PageTextStatus, capture: TextCapture?, box: TextRegion?) -> Unit = { _, _, _, _ -> },
+  /** A page could not start reading text with the options' recognizer. */
+  private val onTextFailed: (failure: ScannerFailure) -> Unit = {},
+  /** Single tap on the shown page, in normalized 0..1 view coordinates. */
+  private val onTap: (x: Double, y: Double) -> Unit = { _, _ -> },
+  /** Continuous long-press drag inside the reading box on the shown page. */
+  private val onLongPressDrag: (phase: LongPressDragPhase, x: Double, y: Double) -> Unit = { _, _, _ -> },
 ) : RecyclerView(context) {
   var swipeEnabled = true
+
+  /** How pages read text; null turns reading off on every page. */
+  var textReading: TextReadingOptions? = null
+    set(value) {
+      field = value
+      for (index in 0 until childCount) (getChildViewHolder(getChildAt(index)) as PageHolder).reading.setOptions(value)
+    }
+
+  /** Starts reading text in place on the shown page. */
+  fun startTextReading() {
+    for (index in 0 until childCount) {
+      val holder = getChildViewHolder(getChildAt(index)) as PageHolder
+      if (holder.bindingAdapterPosition == current) holder.reading.start()
+    }
+  }
+
+  /** Stops reading text on every page. */
+  fun stopTextReading() {
+    for (index in 0 until childCount) (getChildViewHolder(getChildAt(index)) as PageHolder).reading.stop()
+  }
+
+  /** Smoothly pans and zooms the shown page so [region] (normalized 0..1 page coordinates) is centered. */
+  fun focusRegion(region: TextRegion) {
+    for (index in 0 until childCount) {
+      val holder = getChildViewHolder(getChildAt(index)) as PageHolder
+      if (holder.bindingAdapterPosition == current) holder.image.focusRegion(region)
+    }
+  }
+
+  /** Thread-safe snapshot of where the shown page is currently drawn inside this view, in dp. */
+  @Volatile var imageFrame: ImageFrame? = null
+    private set
 
   private var session: ScanSessionState? = null
   private var pageIds: List<String> = emptyList()
@@ -107,10 +147,18 @@ internal class ImagePagerView(
   /** Makes [position] the shown page: the others fit again, and it loads again if it had failed off screen. */
   private fun settle(position: Int) {
     current = position
+    var activeFrame: ImageFrame? = null
     for (index in 0 until childCount) {
       val holder = getChildViewHolder(getChildAt(index)) as PageHolder
-      if (holder.bindingAdapterPosition == position) holder.loader.retry() else holder.image.resetZoom()
+      if (holder.bindingAdapterPosition == position) {
+        holder.loader.retry()
+        activeFrame = holder.image.imageFrame
+      } else {
+        holder.reading.stop()
+        holder.image.resetZoom()
+      }
     }
+    imageFrame = activeFrame
   }
 
   /**
@@ -124,9 +172,13 @@ internal class ImagePagerView(
     relayoutPending = false
     removeCallbacks(relayout)
     stopScroll()
-    for (index in 0 until childCount) (getChildViewHolder(getChildAt(index)) as PageHolder).loader.clear()
+    for (index in 0 until childCount) (getChildViewHolder(getChildAt(index)) as PageHolder).run {
+      reading.stop()
+      loader.clear()
+    }
     session = null
     pageIds = emptyList()
+    imageFrame = null
   }
 
   private var relayoutPending = false
@@ -156,6 +208,23 @@ internal class ImagePagerView(
       onLoaded = onImageLoaded,
       onFailed = { if (bindingAdapterPosition == current) onImageFailed(it) },
     )
+    val reading = PageTextReading(
+      image,
+      report = { status, capture, box -> boundId?.let { onTextRead(it, status, capture, box) } },
+      failed = onTextFailed,
+    )
+
+    init {
+      image.onImageFrame = { frame ->
+        if (bindingAdapterPosition == current) imageFrame = frame
+      }
+      image.onTap = { x, y ->
+        if (bindingAdapterPosition == current) onTap(x, y)
+      }
+      image.onLongPressDrag = { phase, x, y ->
+        if (bindingAdapterPosition == current) onLongPressDrag(phase, x, y)
+      }
+    }
   }
 
   private inner class PageAdapter : Adapter<PageHolder>() {
@@ -169,11 +238,14 @@ internal class ImagePagerView(
 
     override fun onBindViewHolder(holder: PageHolder, position: Int) {
       val state = session
+      if (holder.boundId != pageIds[position]) holder.reading.stop()
       if (state != null) holder.loader.bind(state, pageIds[position]) else holder.loader.clear()
       holder.boundId = pageIds[position]
+      holder.reading.setOptions(textReading)
     }
 
     override fun onViewRecycled(holder: PageHolder) {
+      holder.reading.stop()
       holder.loader.clear()
       holder.boundId = null
     }

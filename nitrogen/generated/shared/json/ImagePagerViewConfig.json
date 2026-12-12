@@ -11,6 +11,10 @@
     "swipeEnabled": true,
     "onPageChange": true,
     "onLoad": true,
+    "textReading": true,
+    "onTextRead": true,
+    "onTap": true,
+    "onLongPressDrag": true,
     "onError": true,
     "hybridRef": true
   }

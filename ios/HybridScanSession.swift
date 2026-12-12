@@ -166,4 +166,16 @@ class HybridScanSession: HybridScanSessionSpec {
       return .second(HybridScanSession.failure(error, .processorUnavailable))
     }
   }
+
+  func readPageTextResult(
+    pageId: String,
+    options: PageTextScanOptions?,
+    onProgress: @escaping (_ progress: PageTextScanProgress) -> Void
+  ) throws -> Variant_PageTextScanHandle_ScannerFailure {
+    do {
+      return PageTextScanner.start(state: try open(), pageId: pageId, options: options, onProgress: onProgress)
+    } catch {
+      return .second(HybridScanSession.failure(error, .processorUnavailable))
+    }
+  }
 }

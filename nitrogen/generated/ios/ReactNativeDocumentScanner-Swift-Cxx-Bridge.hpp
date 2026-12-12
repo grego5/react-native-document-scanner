@@ -74,12 +74,32 @@ namespace margelo::nitro::documentscanner { class HybridTextSessionSpec; }
 namespace margelo::nitro::documentscanner { struct ImageCorrectionOptions; }
 // Forward declaration of `ImageFit` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ImageFit; }
+// Forward declaration of `ImageFrame` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct ImageFrame; }
 // Forward declaration of `ImageOutputOptions` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ImageOutputOptions; }
 // Forward declaration of `ImagePagerDirection` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ImagePagerDirection; }
 // Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `LongPressDragPhase` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class LongPressDragPhase; }
+// Forward declaration of `PageTextBand` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBand; }
+// Forward declaration of `PageTextBoxColors` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxColors; }
+// Forward declaration of `PageTextBoxStyle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxStyle; }
+// Forward declaration of `PageTextRead` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextRead; }
+// Forward declaration of `PageTextScanHandle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanHandle; }
+// Forward declaration of `PageTextScanOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanOptions; }
+// Forward declaration of `PageTextScanProgress` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanProgress; }
+// Forward declaration of `PageTextStatus` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class PageTextStatus; }
 // Forward declaration of `PageThumbnailResizeMode` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class PageThumbnailResizeMode; }
 // Forward declaration of `PaperSize` to properly resolve imports.
@@ -120,6 +140,8 @@ namespace margelo::nitro::documentscanner { struct TextGuideLabels; }
 namespace margelo::nitro::documentscanner { struct TextGuideLayout; }
 // Forward declaration of `TextGuide` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextGuide; }
+// Forward declaration of `TextReadingOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextReadingOptions; }
 // Forward declaration of `TextRecognitionLevel` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
 // Forward declaration of `TextRecognitionOptions` to properly resolve imports.
@@ -199,9 +221,19 @@ namespace ReactNativeDocumentScanner { class HybridTextSessionSpec_cxx; }
 #include "HybridTextSessionSpec.hpp"
 #include "ImageCorrectionOptions.hpp"
 #include "ImageFit.hpp"
+#include "ImageFrame.hpp"
 #include "ImageOutputOptions.hpp"
 #include "ImagePagerDirection.hpp"
 #include "IosTextRecognitionOptions.hpp"
+#include "LongPressDragPhase.hpp"
+#include "PageTextBand.hpp"
+#include "PageTextBoxColors.hpp"
+#include "PageTextBoxStyle.hpp"
+#include "PageTextRead.hpp"
+#include "PageTextScanHandle.hpp"
+#include "PageTextScanOptions.hpp"
+#include "PageTextScanProgress.hpp"
+#include "PageTextStatus.hpp"
 #include "PageThumbnailResizeMode.hpp"
 #include "PaperSize.hpp"
 #include "SampleFolder.hpp"
@@ -222,6 +254,7 @@ namespace ReactNativeDocumentScanner { class HybridTextSessionSpec_cxx; }
 #include "TextGuideLabelStyle.hpp"
 #include "TextGuideLabels.hpp"
 #include "TextGuideLayout.hpp"
+#include "TextReadingOptions.hpp"
 #include "TextRecognitionLevel.hpp"
 #include "TextRecognitionOptions.hpp"
 #include "TextRegion.hpp"
@@ -1708,6 +1741,222 @@ namespace margelo::nitro::documentscanner::bridge::swift {
     return optional.value();
   }
   
+  // pragma MARK: std::optional<PageTextBoxColors>
+  /**
+   * Specialized version of `std::optional<PageTextBoxColors>`.
+   */
+  using std__optional_PageTextBoxColors_ = std::optional<PageTextBoxColors>;
+  inline std::optional<PageTextBoxColors> create_std__optional_PageTextBoxColors_(const PageTextBoxColors& value) noexcept {
+    return std::optional<PageTextBoxColors>(value);
+  }
+  inline bool has_value_std__optional_PageTextBoxColors_(const std::optional<PageTextBoxColors>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline PageTextBoxColors get_std__optional_PageTextBoxColors_(const std::optional<PageTextBoxColors>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<PageTextBoxStyle>
+  /**
+   * Specialized version of `std::optional<PageTextBoxStyle>`.
+   */
+  using std__optional_PageTextBoxStyle_ = std::optional<PageTextBoxStyle>;
+  inline std::optional<PageTextBoxStyle> create_std__optional_PageTextBoxStyle_(const PageTextBoxStyle& value) noexcept {
+    return std::optional<PageTextBoxStyle>(value);
+  }
+  inline bool has_value_std__optional_PageTextBoxStyle_(const std::optional<PageTextBoxStyle>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline PageTextBoxStyle get_std__optional_PageTextBoxStyle_(const std::optional<PageTextBoxStyle>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<TextReadingOptions>
+  /**
+   * Specialized version of `std::optional<TextReadingOptions>`.
+   */
+  using std__optional_TextReadingOptions_ = std::optional<TextReadingOptions>;
+  inline std::optional<TextReadingOptions> create_std__optional_TextReadingOptions_(const TextReadingOptions& value) noexcept {
+    return std::optional<TextReadingOptions>(value);
+  }
+  inline bool has_value_std__optional_TextReadingOptions_(const std::optional<TextReadingOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline TextReadingOptions get_std__optional_TextReadingOptions_(const std::optional<TextReadingOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::vector<TextCharacter>
+  /**
+   * Specialized version of `std::vector<TextCharacter>`.
+   */
+  using std__vector_TextCharacter_ = std::vector<TextCharacter>;
+  inline std::vector<TextCharacter> create_std__vector_TextCharacter_(size_t size) noexcept {
+    std::vector<TextCharacter> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::optional<std::vector<TextCharacter>>
+  /**
+   * Specialized version of `std::optional<std::vector<TextCharacter>>`.
+   */
+  using std__optional_std__vector_TextCharacter__ = std::optional<std::vector<TextCharacter>>;
+  inline std::optional<std::vector<TextCharacter>> create_std__optional_std__vector_TextCharacter__(const std::vector<TextCharacter>& value) noexcept {
+    return std::optional<std::vector<TextCharacter>>(value);
+  }
+  inline bool has_value_std__optional_std__vector_TextCharacter__(const std::optional<std::vector<TextCharacter>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::vector<TextCharacter> get_std__optional_std__vector_TextCharacter__(const std::optional<std::vector<TextCharacter>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::vector<TextWord>
+  /**
+   * Specialized version of `std::vector<TextWord>`.
+   */
+  using std__vector_TextWord_ = std::vector<TextWord>;
+  inline std::vector<TextWord> create_std__vector_TextWord_(size_t size) noexcept {
+    std::vector<TextWord> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::optional<TextCapture>
+  /**
+   * Specialized version of `std::optional<TextCapture>`.
+   */
+  using std__optional_TextCapture_ = std::optional<TextCapture>;
+  inline std::optional<TextCapture> create_std__optional_TextCapture_(const TextCapture& value) noexcept {
+    return std::optional<TextCapture>(value);
+  }
+  inline bool has_value_std__optional_TextCapture_(const std::optional<TextCapture>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline TextCapture get_std__optional_TextCapture_(const std::optional<TextCapture>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<TextRegion>
+  /**
+   * Specialized version of `std::optional<TextRegion>`.
+   */
+  using std__optional_TextRegion_ = std::optional<TextRegion>;
+  inline std::optional<TextRegion> create_std__optional_TextRegion_(const TextRegion& value) noexcept {
+    return std::optional<TextRegion>(value);
+  }
+  inline bool has_value_std__optional_TextRegion_(const std::optional<TextRegion>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline TextRegion get_std__optional_TextRegion_(const std::optional<TextRegion>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(const PageTextRead& /* read */)>
+  /**
+   * Specialized version of `std::function<void(const PageTextRead&)>`.
+   */
+  using Func_void_PageTextRead = std::function<void(const PageTextRead& /* read */)>;
+  /**
+   * Wrapper class for a `std::function<void(const PageTextRead& / * read * /)>`, this can be used from Swift.
+   */
+  class Func_void_PageTextRead_Wrapper final {
+  public:
+    explicit Func_void_PageTextRead_Wrapper(std::function<void(const PageTextRead& /* read */)>&& func): _function(std::make_unique<std::function<void(const PageTextRead& /* read */)>>(std::move(func))) {}
+    inline void call(PageTextRead read) const noexcept {
+      _function->operator()(read);
+    }
+  private:
+    std::unique_ptr<std::function<void(const PageTextRead& /* read */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_PageTextRead create_Func_void_PageTextRead(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_PageTextRead_Wrapper wrap_Func_void_PageTextRead(Func_void_PageTextRead value) noexcept {
+    return Func_void_PageTextRead_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::function<void(const PageTextRead& /* read */)>>
+  /**
+   * Specialized version of `std::optional<std::function<void(const PageTextRead& / * read * /)>>`.
+   */
+  using std__optional_std__function_void_const_PageTextRead_____read______ = std::optional<std::function<void(const PageTextRead& /* read */)>>;
+  inline std::optional<std::function<void(const PageTextRead& /* read */)>> create_std__optional_std__function_void_const_PageTextRead_____read______(const std::function<void(const PageTextRead& /* read */)>& value) noexcept {
+    return std::optional<std::function<void(const PageTextRead& /* read */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_void_const_PageTextRead_____read______(const std::optional<std::function<void(const PageTextRead& /* read */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<void(const PageTextRead& /* read */)> get_std__optional_std__function_void_const_PageTextRead_____read______(const std::optional<std::function<void(const PageTextRead& /* read */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<std::function<void(double /* x */, double /* y */)>>
+  /**
+   * Specialized version of `std::optional<std::function<void(double / * x * /, double / * y * /)>>`.
+   */
+  using std__optional_std__function_void_double____x_____double____y______ = std::optional<std::function<void(double /* x */, double /* y */)>>;
+  inline std::optional<std::function<void(double /* x */, double /* y */)>> create_std__optional_std__function_void_double____x_____double____y______(const std::function<void(double /* x */, double /* y */)>& value) noexcept {
+    return std::optional<std::function<void(double /* x */, double /* y */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_void_double____x_____double____y______(const std::optional<std::function<void(double /* x */, double /* y */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<void(double /* x */, double /* y */)> get_std__optional_std__function_void_double____x_____double____y______(const std::optional<std::function<void(double /* x */, double /* y */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>
+  /**
+   * Specialized version of `std::function<void(LongPressDragPhase, double, double)>`.
+   */
+  using Func_void_LongPressDragPhase_double_double = std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>;
+  /**
+   * Wrapper class for a `std::function<void(LongPressDragPhase / * phase * /, double / * x * /, double / * y * /)>`, this can be used from Swift.
+   */
+  class Func_void_LongPressDragPhase_double_double_Wrapper final {
+  public:
+    explicit Func_void_LongPressDragPhase_double_double_Wrapper(std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>&& func): _function(std::make_unique<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>(std::move(func))) {}
+    inline void call(int phase, double x, double y) const noexcept {
+      _function->operator()(static_cast<LongPressDragPhase>(phase), x, y);
+    }
+  private:
+    std::unique_ptr<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_LongPressDragPhase_double_double create_Func_void_LongPressDragPhase_double_double(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_LongPressDragPhase_double_double_Wrapper wrap_Func_void_LongPressDragPhase_double_double(Func_void_LongPressDragPhase_double_double value) noexcept {
+    return Func_void_LongPressDragPhase_double_double_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>
+  /**
+   * Specialized version of `std::optional<std::function<void(LongPressDragPhase / * phase * /, double / * x * /, double / * y * /)>>`.
+   */
+  using std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______ = std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>;
+  inline std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>> create_std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______(const std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>& value) noexcept {
+    return std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______(const std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)> get_std__optional_std__function_void_LongPressDragPhase____phase_____double____x_____double____y______(const std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<ImageFrame>
+  /**
+   * Specialized version of `std::optional<ImageFrame>`.
+   */
+  using std__optional_ImageFrame_ = std::optional<ImageFrame>;
+  inline std::optional<ImageFrame> create_std__optional_ImageFrame_(const ImageFrame& value) noexcept {
+    return std::optional<ImageFrame>(value);
+  }
+  inline bool has_value_std__optional_ImageFrame_(const std::optional<ImageFrame>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline ImageFrame get_std__optional_ImageFrame_(const std::optional<ImageFrame>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::shared_ptr<HybridImagePagerViewSpec>
   /**
    * Specialized version of `std::shared_ptr<HybridImagePagerViewSpec>`.
@@ -1719,6 +1968,15 @@ namespace margelo::nitro::documentscanner::bridge::swift {
   // pragma MARK: std::weak_ptr<HybridImagePagerViewSpec>
   using std__weak_ptr_HybridImagePagerViewSpec_ = std::weak_ptr<HybridImagePagerViewSpec>;
   inline std__weak_ptr_HybridImagePagerViewSpec_ weakify_std__shared_ptr_HybridImagePagerViewSpec_(const std::shared_ptr<HybridImagePagerViewSpec>& strong) noexcept { return strong; }
+  
+  // pragma MARK: Result<std::optional<ImageFrame>>
+  using Result_std__optional_ImageFrame__ = Result<std::optional<ImageFrame>>;
+  inline Result_std__optional_ImageFrame__ create_Result_std__optional_ImageFrame__(const std::optional<ImageFrame>& value) noexcept {
+    return Result<std::optional<ImageFrame>>::withValue(value);
+  }
+  inline Result_std__optional_ImageFrame__ create_Result_std__optional_ImageFrame__(const std::exception_ptr& error) noexcept {
+    return Result<std::optional<ImageFrame>>::withError(error);
+  }
   
   // pragma MARK: std::optional<std::function<void(bool /* zoomed */)>>
   /**
@@ -1942,6 +2200,72 @@ namespace margelo::nitro::documentscanner::bridge::swift {
     return Func_void_ScanSessionChange_Wrapper(std::move(value));
   }
   
+  // pragma MARK: std::variant<PageTextScanHandle, ScannerFailure>
+  /**
+   * Wrapper struct for `std::variant<PageTextScanHandle, ScannerFailure>`.
+   * std::variant cannot be used in Swift because of a Swift bug.
+   * Not even specializing it works. So we create a wrapper struct.
+   */
+  struct std__variant_PageTextScanHandle__ScannerFailure_ final {
+    std::variant<PageTextScanHandle, ScannerFailure> variant;
+    std__variant_PageTextScanHandle__ScannerFailure_(std::variant<PageTextScanHandle, ScannerFailure> variant): variant(variant) { }
+    operator std::variant<PageTextScanHandle, ScannerFailure>() const noexcept {
+      return variant;
+    }
+    inline size_t index() const noexcept {
+      return variant.index();
+    }
+    inline PageTextScanHandle get_0() const noexcept {
+      return std::get<0>(variant);
+    }
+    inline ScannerFailure get_1() const noexcept {
+      return std::get<1>(variant);
+    }
+  };
+  inline std__variant_PageTextScanHandle__ScannerFailure_ create_std__variant_PageTextScanHandle__ScannerFailure_(const PageTextScanHandle& value) noexcept {
+    return std__variant_PageTextScanHandle__ScannerFailure_(value);
+  }
+  inline std__variant_PageTextScanHandle__ScannerFailure_ create_std__variant_PageTextScanHandle__ScannerFailure_(const ScannerFailure& value) noexcept {
+    return std__variant_PageTextScanHandle__ScannerFailure_(value);
+  }
+  
+  // pragma MARK: std::optional<PageTextScanOptions>
+  /**
+   * Specialized version of `std::optional<PageTextScanOptions>`.
+   */
+  using std__optional_PageTextScanOptions_ = std::optional<PageTextScanOptions>;
+  inline std::optional<PageTextScanOptions> create_std__optional_PageTextScanOptions_(const PageTextScanOptions& value) noexcept {
+    return std::optional<PageTextScanOptions>(value);
+  }
+  inline bool has_value_std__optional_PageTextScanOptions_(const std::optional<PageTextScanOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline PageTextScanOptions get_std__optional_PageTextScanOptions_(const std::optional<PageTextScanOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(const PageTextScanProgress& /* progress */)>
+  /**
+   * Specialized version of `std::function<void(const PageTextScanProgress&)>`.
+   */
+  using Func_void_PageTextScanProgress = std::function<void(const PageTextScanProgress& /* progress */)>;
+  /**
+   * Wrapper class for a `std::function<void(const PageTextScanProgress& / * progress * /)>`, this can be used from Swift.
+   */
+  class Func_void_PageTextScanProgress_Wrapper final {
+  public:
+    explicit Func_void_PageTextScanProgress_Wrapper(std::function<void(const PageTextScanProgress& /* progress */)>&& func): _function(std::make_unique<std::function<void(const PageTextScanProgress& /* progress */)>>(std::move(func))) {}
+    inline void call(PageTextScanProgress progress) const noexcept {
+      _function->operator()(progress);
+    }
+  private:
+    std::unique_ptr<std::function<void(const PageTextScanProgress& /* progress */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_PageTextScanProgress create_Func_void_PageTextScanProgress(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_PageTextScanProgress_Wrapper wrap_Func_void_PageTextScanProgress(Func_void_PageTextScanProgress value) noexcept {
+    return Func_void_PageTextScanProgress_Wrapper(std::move(value));
+  }
+  
   // pragma MARK: Result<std::shared_ptr<Promise<std::variant<std::vector<std::string>, ScannerFailure>>>>
   using Result_std__shared_ptr_Promise_std__variant_std__vector_std__string___ScannerFailure____ = Result<std::shared_ptr<Promise<std::variant<std::vector<std::string>, ScannerFailure>>>>;
   inline Result_std__shared_ptr_Promise_std__variant_std__vector_std__string___ScannerFailure____ create_Result_std__shared_ptr_Promise_std__variant_std__vector_std__string___ScannerFailure____(const std::shared_ptr<Promise<std::variant<std::vector<std::string>, ScannerFailure>>>& value) noexcept {
@@ -1967,6 +2291,15 @@ namespace margelo::nitro::documentscanner::bridge::swift {
   }
   inline Result_std__variant_ScanSessionObservation__ScannerFailure__ create_Result_std__variant_ScanSessionObservation__ScannerFailure__(const std::exception_ptr& error) noexcept {
     return Result<std::variant<ScanSessionObservation, ScannerFailure>>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::variant<PageTextScanHandle, ScannerFailure>>
+  using Result_std__variant_PageTextScanHandle__ScannerFailure__ = Result<std::variant<PageTextScanHandle, ScannerFailure>>;
+  inline Result_std__variant_PageTextScanHandle__ScannerFailure__ create_Result_std__variant_PageTextScanHandle__ScannerFailure__(const std::variant<PageTextScanHandle, ScannerFailure>& value) noexcept {
+    return Result<std::variant<PageTextScanHandle, ScannerFailure>>::withValue(value);
+  }
+  inline Result_std__variant_PageTextScanHandle__ScannerFailure__ create_Result_std__variant_PageTextScanHandle__ScannerFailure__(const std::exception_ptr& error) noexcept {
+    return Result<std::variant<PageTextScanHandle, ScannerFailure>>::withError(error);
   }
   
   // pragma MARK: std::optional<TextGuideColors>
@@ -2137,58 +2470,6 @@ namespace margelo::nitro::documentscanner::bridge::swift {
   // pragma MARK: std::weak_ptr<HybridTextCameraViewSpec>
   using std__weak_ptr_HybridTextCameraViewSpec_ = std::weak_ptr<HybridTextCameraViewSpec>;
   inline std__weak_ptr_HybridTextCameraViewSpec_ weakify_std__shared_ptr_HybridTextCameraViewSpec_(const std::shared_ptr<HybridTextCameraViewSpec>& strong) noexcept { return strong; }
-  
-  // pragma MARK: std::vector<TextCharacter>
-  /**
-   * Specialized version of `std::vector<TextCharacter>`.
-   */
-  using std__vector_TextCharacter_ = std::vector<TextCharacter>;
-  inline std::vector<TextCharacter> create_std__vector_TextCharacter_(size_t size) noexcept {
-    std::vector<TextCharacter> vector;
-    vector.reserve(size);
-    return vector;
-  }
-  
-  // pragma MARK: std::optional<std::vector<TextCharacter>>
-  /**
-   * Specialized version of `std::optional<std::vector<TextCharacter>>`.
-   */
-  using std__optional_std__vector_TextCharacter__ = std::optional<std::vector<TextCharacter>>;
-  inline std::optional<std::vector<TextCharacter>> create_std__optional_std__vector_TextCharacter__(const std::vector<TextCharacter>& value) noexcept {
-    return std::optional<std::vector<TextCharacter>>(value);
-  }
-  inline bool has_value_std__optional_std__vector_TextCharacter__(const std::optional<std::vector<TextCharacter>>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline std::vector<TextCharacter> get_std__optional_std__vector_TextCharacter__(const std::optional<std::vector<TextCharacter>>& optional) noexcept {
-    return optional.value();
-  }
-  
-  // pragma MARK: std::vector<TextWord>
-  /**
-   * Specialized version of `std::vector<TextWord>`.
-   */
-  using std__vector_TextWord_ = std::vector<TextWord>;
-  inline std::vector<TextWord> create_std__vector_TextWord_(size_t size) noexcept {
-    std::vector<TextWord> vector;
-    vector.reserve(size);
-    return vector;
-  }
-  
-  // pragma MARK: std::optional<TextCapture>
-  /**
-   * Specialized version of `std::optional<TextCapture>`.
-   */
-  using std__optional_TextCapture_ = std::optional<TextCapture>;
-  inline std::optional<TextCapture> create_std__optional_TextCapture_(const TextCapture& value) noexcept {
-    return std::optional<TextCapture>(value);
-  }
-  inline bool has_value_std__optional_TextCapture_(const std::optional<TextCapture>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline TextCapture get_std__optional_TextCapture_(const std::optional<TextCapture>& optional) noexcept {
-    return optional.value();
-  }
   
   // pragma MARK: std::variant<ScannerFailure, TextSessionSnapshot>
   /**

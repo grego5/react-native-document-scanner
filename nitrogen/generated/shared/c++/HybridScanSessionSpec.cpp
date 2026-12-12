@@ -27,6 +27,7 @@ namespace margelo::nitro::documentscanner {
       prototype.registerHybridMethod("closeResult", &HybridScanSessionSpec::closeResult);
       prototype.registerHybridMethod("getSession", &HybridScanSessionSpec::getSession);
       prototype.registerHybridMethod("observeResult", &HybridScanSessionSpec::observeResult);
+      prototype.registerHybridMethod("readPageTextResult", &HybridScanSessionSpec::readPageTextResult);
     });
   }
 

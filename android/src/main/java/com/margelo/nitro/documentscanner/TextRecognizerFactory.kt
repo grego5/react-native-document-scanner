@@ -96,4 +96,12 @@ internal object TextRecognizerFactory {
       TextRecognizerCreation.Failed(ScannerFailure(ScannerErrorCode.FEATURE_UNSUPPORTED, null))
     }
   }
+
+  private val sharedRecognizers = HashMap<TextScript, TextRecognizerCreation>()
+
+  @Synchronized
+  internal fun shared(script: TextScript): TextRecognizerCreation =
+    sharedRecognizers.getOrPut(script) {
+      create(TextSessionOptions(TextRecognitionOptions(AndroidTextRecognitionOptions(script), null)))
+    }
 }

@@ -20,7 +20,13 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
         onPageChange?(displayedPageIds[index])
       },
       onImageLoaded: { [weak self] in self?.onLoad?($0) },
-      onImageFailed: { [weak self] in self?.onError?(ScannerFailure(code: $0.code)) })
+      onImageFailed: { [weak self] in self?.onError?(ScannerFailure(code: $0.code)) },
+      onTextRead: { [weak self] pageId, status, capture, box in
+        self?.onTextRead?(PageTextRead(pageId: pageId, status: status, capture: capture, box: box))
+      },
+      onTextFailed: { [weak self] in self?.onError?($0) },
+      onTap: { [weak self] x, y in self?.onTap?(x, y) },
+      onLongPressDrag: { [weak self] phase, x, y in self?.onLongPressDrag?(phase, x, y) })
   }
 
   var view: UIView { pager }
@@ -32,10 +38,15 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
   var onPageChange: ((_ pageId: String) -> Void)? = nil
   var onLoad: ((_ pageId: String) -> Void)? = nil
   var onError: ((_ failure: ScannerFailure) -> Void)? = nil
+  var textReading: TextReadingOptions? = nil
+  var onTextRead: ((_ read: PageTextRead) -> Void)? = nil
+  var onTap: ((_ x: Double, _ y: Double) -> Void)? = nil
+  var onLongPressDrag: ((_ phase: LongPressDragPhase, _ x: Double, _ y: Double) -> Void)? = nil
 
   func afterUpdate() {
     MainActor.assumeIsolated {
       pager.swipeEnabled = swipeEnabled ?? true
+      pager.textReading = textReading
       pager.setDirection(direction ?? .auto)
       let state = (session as? HybridScanSession)?.state
       if state !== boundState { bind(state) }
@@ -96,9 +107,31 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
     onError?(ScannerFailure(code: ScannerCodeError.code(error, fallback: .inputInvalid)))
   }
 
+  func startTextReading() throws {
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated { self?.pager.startTextReading() }
+    }
+  }
+
+  func stopTextReading() throws {
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated { self?.pager.stopTextReading() }
+    }
+  }
+
+  func focusRegion(region: TextRegion) throws {
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated { self?.pager.focusRegion(region) }
+    }
+  }
+
+  func getImageFrame() throws -> ImageFrame? {
+    pager.currentImageFrame()
+  }
+
   // Explicit unmount detaches observation and invalidates even already queued decodes.
   func onDropView() {
-    onPageChange = nil; onLoad = nil; onError = nil
+    onPageChange = nil; onLoad = nil; onError = nil; onTextRead = nil; onTap = nil; onLongPressDrag = nil
     MainActor.assumeIsolated {
       unsubscribe?(); unsubscribe = nil
       boundState = nil

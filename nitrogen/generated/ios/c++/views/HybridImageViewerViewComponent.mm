@@ -128,6 +128,30 @@ using namespace margelo::nitro::documentscanner::views;
           : !newViewProps.onZoomChange.hasSameValue(oldViewProps->onZoomChange)) {
       swiftPart.setOnZoomChange(newViewProps.onZoomChange.get());
     }
+    // textReading: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.textReading.isProvided()
+          : !newViewProps.textReading.hasSameValue(oldViewProps->textReading)) {
+      swiftPart.setTextReading(newViewProps.textReading.get());
+    }
+    // onTextRead: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.onTextRead.isProvided()
+          : !newViewProps.onTextRead.hasSameValue(oldViewProps->onTextRead)) {
+      swiftPart.setOnTextRead(newViewProps.onTextRead.get());
+    }
+    // onTap: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.onTap.isProvided()
+          : !newViewProps.onTap.hasSameValue(oldViewProps->onTap)) {
+      swiftPart.setOnTap(newViewProps.onTap.get());
+    }
+    // onLongPressDrag: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.onLongPressDrag.isProvided()
+          : !newViewProps.onLongPressDrag.hasSameValue(oldViewProps->onLongPressDrag)) {
+      swiftPart.setOnLongPressDrag(newViewProps.onLongPressDrag.get());
+    }
 
     // Update hybridRef if it changed
     if (oldViewProps == nullptr

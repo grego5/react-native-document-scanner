@@ -20,5 +20,6 @@
 | --- | --- | --- |
 | Document focus and capture | `FocusControllerTest`, `FocusCycleTest`, `GuideSpotTest`, `DepthOfFieldTest`, `CaptureGateTest` | Press on a held page lock. In dim light, correlate torch request, confirmation and lit frames with the press. Include guide dropout during relock and suspension during a wait. |
 | Text focus, frames and zoom | `TextFocusCycleTest`, `TextFramesTest`, `TextZoomTest` | Check tap takeover, region change during a scan and rapid zoom requests. Use distinct text at each ratio and compare first admitted frames with capture-result zoom and sensor time. |
+| Page text reading and search | `PageTextBandsTest`, `ImageZoomTest` | Verify long-press relocation, edge-sliding box restoration, word tap/drag vs empty-space pan, and search match alignment during pan and zoom. |
 
 Use `RNDocumentScannerText` for focus transitions, zoom admission, frame delivery, OCR cost and edge width. For text-session or selection changes, also run `npm run test:contracts` and verify capture, retake and remount on Android.

@@ -73,21 +73,26 @@ internal class ScanSessionState(
 
   /** Atomically pin the currently displayed native artifact, including its thumbnail sidecar. */
   fun imageSource(id: String, original: Boolean = false): SessionPageSource =
-    requireNotNull(resolveImageSource(id, original, false))
+    requireNotNull(resolveImageSource(id, original, false)).first
 
-  fun thumbnailSource(id: String): SessionPageSource? = resolveImageSource(id, false, true)
+  /** Atomically pin the displayed artifact (or fallback) and its cacheable render revision (-1 for unrendered fallback). */
+  fun imageSourceWithRevision(id: String): Pair<SessionPageSource, Double> =
+    requireNotNull(resolveImageSource(id, original = false, thumbnailOnly = false))
 
-  private fun resolveImageSource(id: String, original: Boolean, thumbnailOnly: Boolean): SessionPageSource? = synchronized(lock) {
+  fun thumbnailSource(id: String): SessionPageSource? = resolveImageSource(id, false, true)?.first
+
+  private fun resolveImageSource(id: String, original: Boolean, thumbnailOnly: Boolean): Pair<SessionPageSource, Double>? = synchronized(lock) {
     val page = page(id)
     val artifact = if (original) null else page.displayed
     val source = if (thumbnailOnly) artifact?.thumbnail ?: page.frame ?: return@synchronized null
       else if (original) page.original else artifact?.image ?: page.frame ?: page.original
+    val revision = if (artifact != null) page.readyRevision?.toDouble() ?: -1.0 else -1.0
     val leases = ArrayList<SessionResources.Lease>()
     try {
       leases.add(resources.lease(source))
       if (!thumbnailOnly) artifact?.thumbnail?.let { leases.add(resources.lease(it)) }
       SessionPageSource(source.id, leases, if (thumbnailOnly && artifact != null)
-        android.net.Uri.fromFile(artifact.image.paths.destination).toString() else null)
+        android.net.Uri.fromFile(artifact.image.paths.destination).toString() else null) to revision
     } catch (error: Throwable) {
       leases.forEach { it.close() }
       throw error

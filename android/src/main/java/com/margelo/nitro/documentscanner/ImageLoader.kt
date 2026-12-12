@@ -26,15 +26,19 @@ internal class ImageLoader(
 
   private var binding: SessionPageBinding? = null
   private var boundState: ScanSessionState? = null
-  private var pageId: String? = null
+  /** The currently bound page ID, or null when unbound. */
+  var boundPageId: String? = null
+    private set
+  /** Invoked before clearing an existing binding, while [boundPageId] still holds the previous page. */
+  var onBeforeUnbind: (() -> Unit)? = null
   private var source: SessionPageSource? = null
   private var displayedSource: SessionPageSource? = null
 
   fun bind(state: ScanSessionState, id: String) {
-    if (boundState === state && pageId == id) { if (image.isAttachedToWindow) binding?.start(); return }
+    if (boundState === state && boundPageId == id) { if (image.isAttachedToWindow) binding?.start(); return }
     clear()
     boundState = state
-    pageId = id
+    boundPageId = id
     state.capturePlaceholder(id)?.let { image.bitmap = it }
     binding = SessionPageBinding(state, id, changed = { next ->
       source?.close()
@@ -78,7 +82,7 @@ internal class ImageLoader(
       retry()
     }
     image.onAttach = {
-      pageId?.let { id -> boundState?.capturePlaceholder(id)?.let { image.bitmap = it } }
+      boundPageId?.let { id -> boundState?.capturePlaceholder(id)?.let { image.bitmap = it } }
       if (binding != null) binding?.start() else uri?.let { load(it, fade = false) }
     }
     image.onDetach = {
@@ -156,8 +160,9 @@ internal class ImageLoader(
 
   /** Drops the images and any pending decode. */
   fun clear() {
+    if (boundState != null || boundPageId != null) onBeforeUnbind?.invoke()
     binding?.close(); binding = null
-    boundState = null; pageId = null
+    boundState = null; boundPageId = null
     source?.close(); source = null
     drop()
     uri = null
@@ -182,8 +187,8 @@ internal class ImageLoader(
       image.bitmap = bitmap
       image.resetZoom()
     }
-    pageId?.let { boundState?.releaseCapturePlaceholder(it) }
-    onLoaded(pageId ?: uri)
+    boundPageId?.let { boundState?.releaseCapturePlaceholder(it) }
+    onLoaded(boundPageId ?: uri)
   }
 
   private fun loadFull() {

@@ -17,6 +17,18 @@ const before = 'equatableFunc = `friend bool operator==(const ${typename}& lhs, 
 const after = 'equatableFunc = `#if !defined(DOCUMENT_SCANNER_SWIFT_IMPORT)\nfriend bool operator==(const ${typename}& lhs, const ${typename}& rhs) = default;\n#endif`;'
 if (original.split(before).length !== 2) throw new Error('Unexpected Nitrogen equality generator; inspect before regenerating')
 fs.writeFileSync(generator, original.replace(before, after))
+const writer = path.join(isolated, 'lib', 'writeFile.js')
+const writerOriginal = fs.readFileSync(writer, 'utf8')
+const writeLine = "await fs.writeFile(filepath, file.content.trim() + '\\n', 'utf8');"
+const writePatched = [
+  "const nextContent = file.content.trim() + '\\n';",
+  "try { if (await fs.readFile(filepath, 'utf8') === nextContent) return filepath; } catch {}",
+  "for (let attempt = 0; ; attempt++) {",
+  "  try { await fs.writeFile(filepath, nextContent, 'utf8'); break; }",
+  "  catch (err) { if (attempt >= 5 || !['UNKNOWN', 'EBUSY', 'EPERM'].includes(err?.code)) throw err; await new Promise((r) => setTimeout(r, 25 * (attempt + 1))); }",
+  "}",
+].join('\n    ')
+if (writerOriginal.includes(writeLine)) fs.writeFileSync(writer, writerOriginal.replace(writeLine, writePatched))
 const result = spawnSync(process.execPath, [path.join(isolated, 'lib', 'index.js'), ...process.argv.slice(2)], {
   cwd: root, stdio: 'inherit',
 })

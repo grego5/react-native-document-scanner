@@ -9,6 +9,10 @@
     "onError": true,
     "onLoad": true,
     "onZoomChange": true,
+    "textReading": true,
+    "onTextRead": true,
+    "onTap": true,
+    "onLongPressDrag": true,
     "hybridRef": true
   }
 }

@@ -28,6 +28,10 @@ namespace margelo::nitro::documentscanner::views {
     swipeEnabled(nitro::ReactProp<std::optional<bool>>::fromRawValue("ImagePagerView", "swipeEnabled", rawProps, sourceProps.swipeEnabled)),
     onPageChange(nitro::ReactProp<std::optional<std::function<void(const std::string& /* pageId */)>>>::fromRawValue("ImagePagerView", "onPageChange", rawProps, sourceProps.onPageChange)),
     onLoad(nitro::ReactProp<std::optional<std::function<void(const std::string& /* pageId */)>>>::fromRawValue("ImagePagerView", "onLoad", rawProps, sourceProps.onLoad)),
+    textReading(nitro::ReactProp<std::optional<TextReadingOptions>>::fromRawValue("ImagePagerView", "textReading", rawProps, sourceProps.textReading)),
+    onTextRead(nitro::ReactProp<std::optional<std::function<void(const PageTextRead& /* read */)>>>::fromRawValue("ImagePagerView", "onTextRead", rawProps, sourceProps.onTextRead)),
+    onTap(nitro::ReactProp<std::optional<std::function<void(double /* x */, double /* y */)>>>::fromRawValue("ImagePagerView", "onTap", rawProps, sourceProps.onTap)),
+    onLongPressDrag(nitro::ReactProp<std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>>::fromRawValue("ImagePagerView", "onLongPressDrag", rawProps, sourceProps.onLongPressDrag)),
     onError(nitro::ReactProp<std::optional<std::function<void(const ScannerFailure& /* failure */)>>>::fromRawValue("ImagePagerView", "onError", rawProps, sourceProps.onError)),
     hybridRef(nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridImagePagerViewSpec>& /* ref */)>>>::fromRawValue("ImagePagerView", "hybridRef", rawProps, sourceProps.hybridRef)) {
 #ifdef ANDROID
@@ -44,6 +48,10 @@ namespace margelo::nitro::documentscanner::views {
       case hashString("swipeEnabled"): return true;
       case hashString("onPageChange"): return true;
       case hashString("onLoad"): return true;
+      case hashString("textReading"): return true;
+      case hashString("onTextRead"): return true;
+      case hashString("onTap"): return true;
+      case hashString("onLongPressDrag"): return true;
       case hashString("onError"): return true;
       case hashString("hybridRef"): return true;
       default: return false;

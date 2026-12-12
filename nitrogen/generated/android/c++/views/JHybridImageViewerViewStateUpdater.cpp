@@ -78,6 +78,26 @@ void JHybridImageViewerViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCl
         : !newProps->onZoomChange.hasSameValue(oldProps->onZoomChange)) {
     hybridView->setOnZoomChange(newProps->onZoomChange.get());
   }
+  if (oldProps == nullptr
+        ? newProps->textReading.isProvided()
+        : !newProps->textReading.hasSameValue(oldProps->textReading)) {
+    hybridView->setTextReading(newProps->textReading.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onTextRead.isProvided()
+        : !newProps->onTextRead.hasSameValue(oldProps->onTextRead)) {
+    hybridView->setOnTextRead(newProps->onTextRead.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onTap.isProvided()
+        : !newProps->onTap.hasSameValue(oldProps->onTap)) {
+    hybridView->setOnTap(newProps->onTap.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onLongPressDrag.isProvided()
+        : !newProps->onLongPressDrag.hasSameValue(oldProps->onLongPressDrag)) {
+    hybridView->setOnLongPressDrag(newProps->onLongPressDrag.get());
+  }
 
   // Update hybridRef if it changed
   if (oldProps == nullptr

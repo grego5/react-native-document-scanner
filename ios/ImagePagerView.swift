@@ -12,6 +12,30 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
   private static let reuseIdentifier = "page"
 
   var swipeEnabled = true { didSet { updateScrolling() } }
+  /// How pages read text; nil turns reading off on every page.
+  var textReading: TextReadingOptions? {
+    didSet { for cell in cells { cell.reading?.setOptions(textReading) } }
+  }
+
+  /// Starts reading text in place on the shown page.
+  func startTextReading() { shownCell?.reading?.start() }
+
+  /// Stops reading text on every page.
+  func stopTextReading() { for cell in cells { cell.reading?.stop() } }
+
+  /// Smoothly pans and zooms the shown page so `region` (normalized 0..1 page coordinates) is centered.
+  func focusRegion(_ region: TextRegion) { shownCell?.image.focusRegion(region) }
+
+  private let frameBox = ImageFrameBox()
+
+  /// Thread-safe snapshot of where the shown page is currently drawn inside this view, in points.
+  nonisolated func currentImageFrame() -> ImageFrame? {
+    frameBox.get()
+  }
+
+  private func setImageFrame(_ frame: ImageFrame?) {
+    frameBox.set(frame)
+  }
   private(set) var current = 0
   /// The last index asked for; only a new one moves the pager, so other prop updates
   /// never interrupt a swipe.
@@ -25,17 +49,29 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
   private let onPageSettled: (Int) -> Void
   private let onImageLoaded: (String) -> Void
   private let onImageFailed: (ScannerCodeError) -> Void
+  private let onTextRead: (String, PageTextStatus, TextCapture?, TextRegion?) -> Void
+  private let onTextFailed: (ScannerFailure) -> Void
+  private let onTap: (Double, Double) -> Void
+  private let onLongPressDrag: (LongPressDragPhase, Double, Double) -> Void
   private let layout = PageLayout()
   let collectionView: UICollectionView
   /// Every cell the collection view made; it reuses them, so they stay few.
   private(set) var cells: [ImagePagerCell] = []
 
   init(thumbnails: PageThumbnails = .shared, onPageSettled: @escaping (Int) -> Void,
-       onImageLoaded: @escaping (String) -> Void, onImageFailed: @escaping (ScannerCodeError) -> Void) {
+       onImageLoaded: @escaping (String) -> Void, onImageFailed: @escaping (ScannerCodeError) -> Void,
+       onTextRead: @escaping (String, PageTextStatus, TextCapture?, TextRegion?) -> Void = { _, _, _, _ in },
+       onTextFailed: @escaping (ScannerFailure) -> Void = { _ in },
+       onTap: @escaping (Double, Double) -> Void = { _, _ in },
+       onLongPressDrag: @escaping (LongPressDragPhase, Double, Double) -> Void = { _, _, _ in }) {
     self.thumbnails = thumbnails
     self.onPageSettled = onPageSettled
     self.onImageLoaded = onImageLoaded
     self.onImageFailed = onImageFailed
+    self.onTextRead = onTextRead
+    self.onTextFailed = onTextFailed
+    self.onTap = onTap
+    self.onLongPressDrag = onLongPressDrag
     collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
     super.init(frame: .zero)
     // The collection view spans one page beyond each side, so UIKit lays out and loads
@@ -126,6 +162,7 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
     session = nil
     pageIds = []
     current = 0
+    setImageFrame(nil)
     requested = -1
     collectionView.reloadData()
   }
@@ -175,8 +212,14 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
   /// failed off screen.
   private func settle(_ index: Int) {
     current = index
+    setImageFrame(cell(at: index)?.image.currentImageFrame())
     for cell in cells where cell.window != nil {
-      if collectionView.indexPath(for: cell)?.item == index { cell.loader?.retry() } else { cell.image.resetZoom() }
+      if collectionView.indexPath(for: cell)?.item == index {
+        cell.loader?.retry()
+      } else {
+        cell.reading?.stop()
+        cell.image.resetZoom()
+      }
     }
     updateScrolling()
   }
@@ -196,6 +239,7 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
   }
 
   private func release(_ cell: ImagePagerCell) {
+    cell.reading?.stop()
     cell.loader?.clear()
     cell.boundId = nil
   }
@@ -215,8 +259,26 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
           onImageFailed(error)
         },
         onZoomChanged: { [weak self] _ in self?.updateScrolling() })
+      cell.reading = PageTextReading(image: cell.image, report: { [weak self, weak cell] status, capture, box in
+        guard let self, let id = cell?.boundId else { return }
+        onTextRead(id, status, capture, box)
+      }, failed: { [weak self] in self?.onTextFailed($0) })
+      cell.image.onImageFrame = { [weak self, weak cell] frame in
+        guard let self, let cell, self.collectionView.indexPath(for: cell)?.item == self.current else { return }
+        self.setImageFrame(frame)
+      }
+      cell.image.onTap = { [weak self, weak cell] x, y in
+        guard let self, let cell, self.collectionView.indexPath(for: cell)?.item == self.current else { return }
+        self.onTap(x, y)
+      }
+      cell.image.onLongPressDrag = { [weak self, weak cell] phase, x, y in
+        guard let self, let cell, self.collectionView.indexPath(for: cell)?.item == self.current else { return }
+        self.onLongPressDrag(phase, x, y)
+      }
     }
     let id = pageIds[indexPath.item]
+    if cell.boundId != id { cell.reading?.stop() }
+    cell.reading?.setOptions(textReading)
     if indexPath.item != current { cell.image.resetZoom() }
     // Binding the same page again keeps its pixels.
     if let session { cell.loader?.bind(session, id) } else { cell.loader?.clear() }
@@ -245,6 +307,7 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
 final class ImagePagerCell: UICollectionViewCell {
   let image = ImageViewerView()
   fileprivate(set) var loader: ImageViewerLoader?
+  fileprivate(set) var reading: PageTextReading?
   /// The page whose callbacks and leases belong to this cell.
   fileprivate(set) var boundId: String?
 

@@ -15,10 +15,18 @@ public protocol HybridImageViewerViewSpec_protocol: HybridObject, HybridView {
   var onError: ((_ failure: ScannerFailure) -> Void)? { get set }
   var onLoad: ((_ pageId: String) -> Void)? { get set }
   var onZoomChange: ((_ zoomed: Bool) -> Void)? { get set }
+  var textReading: TextReadingOptions? { get set }
+  var onTextRead: ((_ read: PageTextRead) -> Void)? { get set }
+  var onTap: ((_ x: Double, _ y: Double) -> Void)? { get set }
+  var onLongPressDrag: ((_ phase: LongPressDragPhase, _ x: Double, _ y: Double) -> Void)? { get set }
 
   // Methods
   func isZoomed() throws -> Bool
   func resetZoom() throws -> Void
+  func startTextReading() throws -> Void
+  func stopTextReading() throws -> Void
+  func focusRegion(region: TextRegion) throws -> Void
+  func getImageFrame() throws -> ImageFrame?
 }
 
 public extension HybridImageViewerViewSpec_protocol {

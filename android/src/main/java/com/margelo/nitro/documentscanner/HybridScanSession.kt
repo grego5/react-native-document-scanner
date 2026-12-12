@@ -120,6 +120,12 @@ class HybridScanSession internal constructor(internal val state: ScanSessionStat
       Variant_ScanSessionObservation_ScannerFailure.create(scannerFailure(error, ScannerErrorCode.PROCESSOR_UNAVAILABLE))
     }
 
+  override fun readPageTextResult(
+    pageId: String,
+    options: PageTextScanOptions?,
+    onProgress: (PageTextScanProgress) -> Unit,
+  ): Variant_PageTextScanHandle_ScannerFailure = PageTextScanner.start(state, pageId, options, onProgress)
+
   override fun closeResult(): Promise<Variant_Boolean_ScannerFailure> {
     val promise = Promise<Variant_Boolean_ScannerFailure>()
     val completion = try { state.close() } catch (error: Throwable) {

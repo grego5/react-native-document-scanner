@@ -1,5 +1,7 @@
 package com.margelo.nitro.documentscanner
 
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import com.facebook.react.uimanager.ThemedReactContext
 
@@ -7,6 +9,7 @@ import com.facebook.react.uimanager.ThemedReactContext
 open class HybridImagePagerView(
   themedContext: ThemedReactContext,
 ) : HybridImagePagerViewSpec() {
+  private val mainHandler = Handler(Looper.getMainLooper())
   private var boundState: ScanSessionState? = null
   private var previousSelection: String? = null
   private var previousInput: List<String>? = null
@@ -18,6 +21,10 @@ open class HybridImagePagerView(
     onPageSettled = { index -> displayedPageIds.getOrNull(index)?.let { onPageChange?.invoke(it) } },
     onImageLoaded = { onLoad?.invoke(it) },
     onImageFailed = { onError?.invoke(scannerFailure(it, it.code)) },
+    onTextRead = { pageId, status, capture, box -> onTextRead?.invoke(PageTextRead(pageId, status, capture, box)) },
+    onTextFailed = { onError?.invoke(it) },
+    onTap = { x, y -> onTap?.invoke(x, y) },
+    onLongPressDrag = { phase, x, y -> onLongPressDrag?.invoke(phase, x, y) },
   )
 
   override val view: View
@@ -31,9 +38,14 @@ open class HybridImagePagerView(
   override var onPageChange: ((pageId: String) -> Unit)? = null
   override var onLoad: ((uri: String) -> Unit)? = null
   override var onError: ((failure: ScannerFailure) -> Unit)? = null
+  override var textReading: TextReadingOptions? = null
+  override var onTextRead: ((read: PageTextRead) -> Unit)? = null
+  override var onTap: ((x: Double, y: Double) -> Unit)? = null
+  override var onLongPressDrag: ((phase: LongPressDragPhase, x: Double, y: Double) -> Unit)? = null
 
   override fun afterUpdate() {
     pager.swipeEnabled = swipeEnabled ?: true
+    pager.textReading = textReading
     pager.setDirection(direction ?: ImagePagerDirection.AUTO)
     val state = (session as? HybridScanSession)?.state
     if (state !== boundState) {
@@ -82,7 +94,22 @@ open class HybridImagePagerView(
 
   }
 
+  override fun startTextReading() {
+    mainHandler.post(pager::startTextReading)
+  }
+
+  override fun stopTextReading() {
+    mainHandler.post(pager::stopTextReading)
+  }
+
+  override fun focusRegion(region: TextRegion) {
+    mainHandler.post { pager.focusRegion(region) }
+  }
+
+  override fun getImageFrame(): ImageFrame? = pager.imageFrame
+
   override fun onDropView() {
+    onTextRead = null; onTap = null; onLongPressDrag = null
     unsubscribe?.invoke(); unsubscribe = null
     pager.release()
   }

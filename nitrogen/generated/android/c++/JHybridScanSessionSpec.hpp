@@ -67,6 +67,7 @@ namespace margelo::nitro::documentscanner {
     std::shared_ptr<Promise<std::variant<bool, ScannerFailure>>> closeResult() override;
     ScanSessionSnapshot getSession() override;
     std::variant<ScanSessionObservation, ScannerFailure> observeResult(const std::function<void(const ScanSessionChange& /* change */)>& onChange) override;
+    std::variant<PageTextScanHandle, ScannerFailure> readPageTextResult(const std::string& pageId, const std::optional<PageTextScanOptions>& options, const std::function<void(const PageTextScanProgress& /* progress */)>& onProgress) override;
 
   private:
     jni::global_ref<JHybridScanSessionSpec::JavaPart> _javaPart;

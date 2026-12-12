@@ -26,6 +26,10 @@ namespace margelo::nitro::documentscanner::views {
     onError(nitro::ReactProp<std::optional<std::function<void(const ScannerFailure& /* failure */)>>>::fromRawValue("ImageViewerView", "onError", rawProps, sourceProps.onError)),
     onLoad(nitro::ReactProp<std::optional<std::function<void(const std::string& /* pageId */)>>>::fromRawValue("ImageViewerView", "onLoad", rawProps, sourceProps.onLoad)),
     onZoomChange(nitro::ReactProp<std::optional<std::function<void(bool /* zoomed */)>>>::fromRawValue("ImageViewerView", "onZoomChange", rawProps, sourceProps.onZoomChange)),
+    textReading(nitro::ReactProp<std::optional<TextReadingOptions>>::fromRawValue("ImageViewerView", "textReading", rawProps, sourceProps.textReading)),
+    onTextRead(nitro::ReactProp<std::optional<std::function<void(const PageTextRead& /* read */)>>>::fromRawValue("ImageViewerView", "onTextRead", rawProps, sourceProps.onTextRead)),
+    onTap(nitro::ReactProp<std::optional<std::function<void(double /* x */, double /* y */)>>>::fromRawValue("ImageViewerView", "onTap", rawProps, sourceProps.onTap)),
+    onLongPressDrag(nitro::ReactProp<std::optional<std::function<void(LongPressDragPhase /* phase */, double /* x */, double /* y */)>>>::fromRawValue("ImageViewerView", "onLongPressDrag", rawProps, sourceProps.onLongPressDrag)),
     hybridRef(nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridImageViewerViewSpec>& /* ref */)>>>::fromRawValue("ImageViewerView", "hybridRef", rawProps, sourceProps.hybridRef)) {
 #ifdef ANDROID
     nitro::RawPropsCompat::initializeDynamicProps(*this, sourceProps, rawProps, filterObjectKeys);
@@ -39,6 +43,10 @@ namespace margelo::nitro::documentscanner::views {
       case hashString("onError"): return true;
       case hashString("onLoad"): return true;
       case hashString("onZoomChange"): return true;
+      case hashString("textReading"): return true;
+      case hashString("onTextRead"): return true;
+      case hashString("onTap"): return true;
+      case hashString("onLongPressDrag"): return true;
       case hashString("hybridRef"): return true;
       default: return false;
     }

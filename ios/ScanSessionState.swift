@@ -418,19 +418,33 @@ final class ScanSessionState: @unchecked Sendable {
     locked { closed ? nil : pages[id]?.analysis?.candidate }
   }
 
+  private enum ResolvedSource {
+    case unchanged
+    case changed(SessionPageSource?, Double)
+  }
+
   /// Atomically pins the displayed render (with its thumbnail sidecar), else the
   /// retained frame, else the original. `original` pins the original only.
   func imageSource(_ id: String, original: Bool = false) throws -> SessionPageSource {
-    guard case .changed(let source) = try resolveSource(id, original: original, thumbnailOnly: false, currentKey: nil),
+    guard case .changed(let source, _) = try resolveSource(id, original: original, thumbnailOnly: false, currentKey: nil),
           let source else {
       throw ScannerCodeError.inputInvalid
     }
     return source
   }
 
+  /// Atomically pins the displayed artifact (or fallback) and its cacheable render revision (-1 for unrendered fallback).
+  func imageSourceWithRevision(_ id: String) throws -> (source: SessionPageSource, revision: Double) {
+    guard case .changed(let source, let revision) = try resolveSource(id, original: false, thumbnailOnly: false, currentKey: nil),
+          let source else {
+      throw ScannerCodeError.inputInvalid
+    }
+    return (source, revision)
+  }
+
   /// The displayed thumbnail or retained frame; nil while neither exists. Never an original.
   func thumbnailSource(_ id: String) throws -> SessionPageSource? {
-    guard case .changed(let source) = try resolveSource(id, original: false, thumbnailOnly: true, currentKey: nil) else {
+    guard case .changed(let source, _) = try resolveSource(id, original: false, thumbnailOnly: true, currentKey: nil) else {
       return nil
     }
     return source
@@ -438,28 +452,37 @@ final class ScanSessionState: @unchecked Sendable {
 
   /// Resolves the page source without leasing when the active resource key matches `currentKey`.
   func sourceIfChanged(_ id: String, original: Bool, thumbnailOnly: Bool, currentKey: String?) throws -> SourceRead {
-    try resolveSource(id, original: original, thumbnailOnly: thumbnailOnly, currentKey: currentKey)
+    switch try resolveSource(id, original: original, thumbnailOnly: thumbnailOnly, currentKey: currentKey) {
+    case .unchanged: return .unchanged
+    case .changed(let source, _): return .changed(source)
+    }
   }
 
   private func resolveSource(_ id: String, original: Bool, thumbnailOnly: Bool,
-                             currentKey: String?) throws -> SourceRead {
+                             currentKey: String?) throws -> ResolvedSource {
     try locked {
       let page = try page(id)
       let artifact = original ? nil : page.displayed
+      let revision = artifact != nil ? (page.readyRevision.map(Double.init) ?? -1) : -1
       let source: SessionResources.Resource
       if thumbnailOnly {
         guard let resource = artifact?.thumbnail ?? page.frame else {
-          return currentKey == nil ? .unchanged : .changed(nil)
+          return currentKey == nil ? .unchanged : .changed(nil, -1)
         }
         source = resource
       } else {
         source = original ? page.original : artifact?.image ?? page.frame ?? page.original
       }
       if source.id == currentKey { return .unchanged }
-      var leases = [try resources.lease(source)]
-      if !thumbnailOnly, let thumbnail = artifact?.thumbnail { leases.append(try resources.lease(thumbnail)) }
+      let primary = try resources.lease(source)
+      var leases = [primary]
+      if !thumbnailOnly, let thumbnail = artifact?.thumbnail {
+        do { leases.append(try resources.lease(thumbnail)) }
+        catch { primary.close(); throw error }
+      }
       return .changed(SessionPageSource(key: source.id, leases: leases,
-                                        cacheKey: thumbnailOnly ? artifact.map { $0.image.url.absoluteString } : nil))
+                                        cacheKey: thumbnailOnly ? artifact.map { $0.image.url.absoluteString } : nil),
+                      revision)
     }
   }
 

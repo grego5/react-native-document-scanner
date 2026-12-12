@@ -805,7 +805,7 @@ final class ScanSessionTests: XCTestCase {
   func testScanSessionEventsIncrementalNitroPagesMatchesLifecycleTransitions() throws {
     let lock = NSRecursiveLock()
     let events = ScanSessionEvents(lock: lock, dispatcher: { $0() })
-    let settings = try RenderSettings.resolve(nil)
+    let settings = try RenderSettings(nil)
     let pageA = PageMetadata(id: "a", revision: 1, readyRevision: 1, analyzing: false, rendering: false,
                              analysis: nil, corners: SessionCorners.fullFrame, settings: settings,
                              analysisFailure: nil, renderFailure: nil)

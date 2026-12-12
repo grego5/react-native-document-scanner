@@ -76,6 +76,8 @@ namespace margelo::nitro::documentscanner { class HybridTextSessionSpec; }
 namespace margelo::nitro::documentscanner { struct ImageCorrectionOptions; }
 // Forward declaration of `ImageFit` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class ImageFit; }
+// Forward declaration of `ImageFrame` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct ImageFrame; }
 // Forward declaration of `ImageOutputOptions` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct ImageOutputOptions; }
 // Forward declaration of `ImagePagerDirection` to properly resolve imports.
@@ -84,8 +86,26 @@ namespace margelo::nitro::documentscanner { enum class ImagePagerDirection; }
 namespace margelo::nitro::documentscanner { struct ImportImageOptions; }
 // Forward declaration of `IosTextRecognitionOptions` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct IosTextRecognitionOptions; }
+// Forward declaration of `LongPressDragPhase` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class LongPressDragPhase; }
 // Forward declaration of `LowQualityControl` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct LowQualityControl; }
+// Forward declaration of `PageTextBand` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBand; }
+// Forward declaration of `PageTextBoxColors` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxColors; }
+// Forward declaration of `PageTextBoxStyle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextBoxStyle; }
+// Forward declaration of `PageTextRead` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextRead; }
+// Forward declaration of `PageTextScanHandle` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanHandle; }
+// Forward declaration of `PageTextScanOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanOptions; }
+// Forward declaration of `PageTextScanProgress` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct PageTextScanProgress; }
+// Forward declaration of `PageTextStatus` to properly resolve imports.
+namespace margelo::nitro::documentscanner { enum class PageTextStatus; }
 // Forward declaration of `PageThumbnailResizeMode` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class PageThumbnailResizeMode; }
 // Forward declaration of `PaperSize` to properly resolve imports.
@@ -128,6 +148,8 @@ namespace margelo::nitro::documentscanner { struct TextGuideLabels; }
 namespace margelo::nitro::documentscanner { struct TextGuideLayout; }
 // Forward declaration of `TextGuide` to properly resolve imports.
 namespace margelo::nitro::documentscanner { struct TextGuide; }
+// Forward declaration of `TextReadingOptions` to properly resolve imports.
+namespace margelo::nitro::documentscanner { struct TextReadingOptions; }
 // Forward declaration of `TextRecognitionLevel` to properly resolve imports.
 namespace margelo::nitro::documentscanner { enum class TextRecognitionLevel; }
 // Forward declaration of `TextRecognitionOptions` to properly resolve imports.
@@ -186,11 +208,21 @@ namespace margelo::nitro::documentscanner { enum class TorchMode; }
 #include "HybridTextSessionSpec.hpp"
 #include "ImageCorrectionOptions.hpp"
 #include "ImageFit.hpp"
+#include "ImageFrame.hpp"
 #include "ImageOutputOptions.hpp"
 #include "ImagePagerDirection.hpp"
 #include "ImportImageOptions.hpp"
 #include "IosTextRecognitionOptions.hpp"
+#include "LongPressDragPhase.hpp"
 #include "LowQualityControl.hpp"
+#include "PageTextBand.hpp"
+#include "PageTextBoxColors.hpp"
+#include "PageTextBoxStyle.hpp"
+#include "PageTextRead.hpp"
+#include "PageTextScanHandle.hpp"
+#include "PageTextScanOptions.hpp"
+#include "PageTextScanProgress.hpp"
+#include "PageTextStatus.hpp"
 #include "PageThumbnailResizeMode.hpp"
 #include "PaperSize.hpp"
 #include "SampleFolder.hpp"
@@ -212,6 +244,7 @@ namespace margelo::nitro::documentscanner { enum class TorchMode; }
 #include "TextGuideLabelStyle.hpp"
 #include "TextGuideLabels.hpp"
 #include "TextGuideLayout.hpp"
+#include "TextReadingOptions.hpp"
 #include "TextRecognitionLevel.hpp"
 #include "TextRecognitionOptions.hpp"
 #include "TextRegion.hpp"

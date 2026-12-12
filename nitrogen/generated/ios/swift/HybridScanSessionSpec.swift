@@ -26,6 +26,7 @@ public protocol HybridScanSessionSpec_protocol: HybridObject {
   func closeResult() throws -> Promise<Variant_Bool_ScannerFailure>
   func getSession() throws -> ScanSessionSnapshot
   func observeResult(onChange: @escaping (_ change: ScanSessionChange) -> Void) throws -> Variant_ScanSessionObservation_ScannerFailure
+  func readPageTextResult(pageId: String, options: PageTextScanOptions?, onProgress: @escaping (_ progress: PageTextScanProgress) -> Void) throws -> Variant_PageTextScanHandle_ScannerFailure
 }
 
 public extension HybridScanSessionSpec_protocol {
