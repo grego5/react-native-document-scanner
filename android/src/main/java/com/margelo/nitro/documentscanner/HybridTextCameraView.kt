@@ -507,7 +507,6 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
         singleShotOnly = managedFocusPropAtBind && supportsSingleShot
         // 4:3 like the analysis frames, so both streams see the same field of view.
         val preview = Preview.Builder()
-          .singleShotFocus(singleShotOnly)
           .setResolutionSelector(ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build())
           .setTargetRotation(rotation)
@@ -528,7 +527,11 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
         // The preview's viewport crops every use case to what the view shows, so the region maps through cropRect.
         val viewPort = previewView.viewPort
         if (viewPort == null) log("no viewport; analysis crop is the full frame")
-        next.setSessionConfig(SessionConfig(listOf(preview, useCase), viewPort), selector)
+        val sessionConfig = SessionConfig.Builder(listOf(preview, useCase))
+          .apply { viewPort?.let { setViewPort(it) } }
+          .singleShotFocus(singleShotOnly)
+          .build()
+        next.setSessionConfig(sessionConfig, selector)
         previewView.controller = next
         next.bindToLifecycle(owner)
         controller = next
@@ -1055,27 +1058,9 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
       val text = try { Tasks.await(client.process(InputImage.fromBitmap(bitmap, 0))) } finally { bitmap.recycle() }
       statRecognitions++
       statRecognitionNs += System.nanoTime() - recognizing
-      text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-        val bounds = line.boundingBox ?: return@mapNotNull null
-        // Corner points follow the text's slant, where the bounding boxes only frame it upright.
-        val words = line.elements.mapNotNull { element ->
-          element.boundingBox?.let { elementBounds ->
-            val chars = element.symbols.mapNotNull { symbol ->
-              symbol.boundingBox?.let { sb ->
-                RecognizedCharacter(symbol.text, sb.left.toFloat(), sb.right.toFloat(), symbol.confidence, quad(symbol.cornerPoints))
-              }
-            }
-            RecognizedWord(element.text, elementBounds.left.toFloat(), elementBounds.right.toFloat(), quad(element.cornerPoints), chars)
-          }
-        }.ifEmpty { listOf(RecognizedWord(line.text, bounds.left.toFloat(), bounds.right.toFloat(), quad(line.cornerPoints))) }
-        RecognizedLine(words, bounds.top.toFloat(), bounds.bottom.toFloat(), line.confidence, quad(line.cornerPoints))
-      }
+      recognizedLines(text, crop)
     }
   }
-
-  /** The recognizer's four corner points as x, y pairs; null unless it gave all four. */
-  private fun quad(points: Array<android.graphics.Point>?): FloatArray? =
-    points?.takeIf { it.size == 4 }?.let { p -> FloatArray(8) { i -> (if (i % 2 == 0) p[i / 2].x else p[i / 2].y).toFloat() } }
 
   /**
    * Analysis thread, logging only: every [STAT_FRAMES] analyzed frames, the rate they reached the analyzer, which a
