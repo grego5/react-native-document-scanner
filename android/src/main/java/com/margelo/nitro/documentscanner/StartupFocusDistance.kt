@@ -1,7 +1,9 @@
 package com.margelo.nitro.documentscanner
 
+import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
+import androidx.camera.camera2.interop.CameraControlCamera2Interop
 import androidx.camera.camera2.interop.applyCamera2InteropAsync
 import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.CameraControl
@@ -25,7 +27,27 @@ internal fun CameraControl.applyStartupFocus(diopters: Float) = applyCamera2Inte
   setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, diopters)
 }
 
-internal fun CameraControl.clearStartupFocus() = applyCamera2InteropAsync {
+internal fun CameraControl.clearStartupFocus() = applyCamera2InteropAsync { clearFocusOverrides() }
+
+internal fun CameraControl.startFrameObservation(callback: CameraCaptureSession.CaptureCallback) {
+  updateFrameObservation(callback)
+}
+
+internal fun CameraControl.stopFrameObservation() {
+  try {
+    updateFrameObservation(null)
+  } catch (_: Exception) { }
+}
+
+/** Camera control can retain a manual seed across bindings. Clear it whenever the callback changes. */
+private fun CameraControl.updateFrameObservation(callback: CameraCaptureSession.CaptureCallback?) {
+  applyCamera2InteropAsync {
+    repeatingCaptureCallback = callback
+    clearFocusOverrides()
+  }
+}
+
+private fun CameraControlCamera2Interop.clearFocusOverrides() {
   clearCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE)
   clearCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE)
 }

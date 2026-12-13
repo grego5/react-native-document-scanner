@@ -27,7 +27,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.camera.camera2.interop.applyCamera2InteropAsync
 import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.camera2.interop.cameraCharacteristics
 import androidx.camera.camera2.interop.cameraId
@@ -249,6 +248,8 @@ open class HybridDocumentScannerCameraView(
    * results can complete after the session closes, so results and posted events of an older binding are dropped.
    */
   private fun frameStateCallback(generation: Long) = object : CameraCaptureSession.CaptureCallback() {
+    private var focusOverrideCleared = false
+
     override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
       val afState = result.get(CaptureResult.CONTROL_AF_STATE)
       val autofocus = when (afState) {
@@ -330,6 +331,14 @@ open class HybridDocumentScannerCameraView(
         if (!rebindForLight()) applyLight()
       }
       if (darknessFlipped || whiteBalanceFlipped) mainHandler.post { if (generation == metadataGeneration) rebindForLight() }
+      if (manualFocus && !focusOverrideCleared) {
+        focusOverrideCleared = true
+        mainHandler.post {
+          if (generation != metadataGeneration || !hasAutofocus) return@post
+          logLifecycle("unexpected manual focus on autofocus lens; clearing overrides")
+          boundCamera?.let { runCatching { it.control.clearStartupFocus() } }
+        }
+      }
     }
   }
   /** Main thread; for instrumentation tests. */
@@ -1790,8 +1799,7 @@ open class HybridDocumentScannerCameraView(
       exposureIsoMs = null
     }
     light.unbind()
-    // The camera keeps its interop options across bindings; drop this binding's capture callback with it.
-    boundCamera?.let { stopFrameState(it) }
+    boundCamera?.control?.stopFrameObservation()
     boundCamera = null
     statsFigures = null
     cameraFeatures = null
@@ -2325,17 +2333,7 @@ open class HybridDocumentScannerCameraView(
    */
   private fun observeFrameState(camera: BoundCamera, generation: Long) {
     metadataGeneration = generation
-    camera.control.applyCamera2InteropAsync { repeatingCaptureCallback = frameStateCallback(generation) }
-  }
-
-  private fun stopFrameState(camera: BoundCamera) {
-    try {
-      camera.control.applyCamera2InteropAsync {
-        repeatingCaptureCallback = null
-        clearCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE)
-        clearCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE)
-      }
-    } catch (_: Exception) { }
+    camera.control.startFrameObservation(frameStateCallback(generation))
   }
 
   /**

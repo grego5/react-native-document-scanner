@@ -20,7 +20,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.camera.camera2.interop.applyCamera2InteropAsync
 import androidx.camera.camera2.interop.cameraCharacteristics
 import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraControl
@@ -549,7 +548,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
         layoutChildren()
         log("bound analysis=${useCase.resolutionInfo?.resolution} rotation=$rotation")
         try {
-          cameraControl?.applyCamera2InteropAsync { repeatingCaptureCallback = frameStateCallback(bindGeneration) }
+          cameraControl?.startFrameObservation(frameStateCallback(bindGeneration))
         } catch (error: Exception) {
           log("camera option failed ${error.javaClass.simpleName}")
         }
@@ -615,6 +614,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
         if (wasOpen) {
           stopTextFocus(bound = false)
           discardTextSeed()
+          if (singleShotOnly) boundCamera?.let { runCatching { it.control.clearStartupFocus() } }
           focus.unbind()
           lensFrames.clear()
           seedTried = false
@@ -631,6 +631,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     if (interrupted) {
       interrupted = false
       focusBoundAtMs = SystemClock.uptimeMillis()
+      boundCamera?.let { runCatching { it.control.clearStartupFocus() } }
       syncTextFocus()
     }
     updateStatus()
@@ -656,6 +657,7 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
     interrupted = false
     stopTextFocus(bound = false)
     discardTextSeed()
+    boundCamera?.control?.stopFrameObservation()
     focus.unbind()
     lensFrames.clear()
     latestFocusMode = null
@@ -1291,7 +1293,6 @@ class HybridTextCameraView(private val themedContext: ThemedReactContext) : Hybr
   private fun discardTextSeed() {
     startupFocus?.let { mainHandler.removeCallbacksAndMessages(it) }
     startupFocus = null
-    if (singleShotOnly) boundCamera?.let { runCatching { it.control.clearStartupFocus() } }
   }
 
   /**

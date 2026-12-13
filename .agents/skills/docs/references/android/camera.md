@@ -10,6 +10,7 @@ Capture gate → CameraX still → borrowed ScanSession
 ## Binding and capture
 
 - The view owns CameraX binding, capture admission and preview presentation. Preview, analysis and still capture share a viewport. Camera use requires an active, attached foreground view.
+- The text camera's manual lens seed disables autofocus. To prevent it from carrying over between views, both cameras clear `CONTROL_AF_MODE` and `LENS_FOCUS_DISTANCE` in the same CameraX update that installs or removes the repeating frame callback. The document camera also clears these overrides once per binding if an autofocus lens reports manual focus.
 - Admission freezes processing and output settings. Live focus and guide settings govern readiness. Rebinding waits for capture settlement. See [Shared engine](../engine.md#live-guidance-and-capture) for gate and guide contracts.
 - A press that requires managed focus waits for the pending scan and its own post-lock frames. Sharp print confirms the lock. Sparse print can qualify as unclear once the lens rests. A press on an ended focus attempt arms one retry scan before rejecting if it ends unconfirmed again. A document-required press still needs fresh page evidence. With a guide-only lock it gives inference time to find the page before rejecting. Motion, light and ZSL readiness still apply.
 
