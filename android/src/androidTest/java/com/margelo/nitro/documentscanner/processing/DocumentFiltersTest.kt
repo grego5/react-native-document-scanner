@@ -68,6 +68,31 @@ class DocumentFiltersTest {
   }
 
   @Test
+  fun enhanceWithShadowRemovalKeepsCreamPaperGrayAndPastel() {
+    OpenCvRuntime.ensureLoaded()
+    // Cream paper with a mid-gray patch and a pale blue one, each wider than any paper filter.
+    val page = Mat(600, 800, CvType.CV_8UC4, Scalar(250.0, 232.0, 190.0, 255.0))
+    for ((x, rgb) in listOf(100 to Triple(115.0, 115.0, 115.0), 450 to Triple(200.0, 225.0, 250.0))) {
+      val patch = page.submat(Rect(x, 200, 250, 250))
+      try { patch.setTo(Scalar(rgb.first, rgb.second, rgb.third, 255.0)) } finally { patch.release() }
+    }
+    val filtered = DocumentFilters.apply(page, DocumentFilter.ENHANCE, true)
+    try {
+      fun rgb(x: Int, y: Int) = filtered.get(y, x).map { it.toInt() }.reversed()
+      val paper = rgb(40, 40)
+      // Cream stays cream: no channel darkens and red stays above green above blue.
+      assertTrue("paper $paper", paper[0] >= 250 && paper[1] >= 232 && paper[2] >= 190 && paper[0] > paper[1] && paper[1] > paper[2])
+      val gray = rgb(225, 325)
+      assertTrue("gray $gray", gray.max() - gray.min() <= 8 && gray.all { it in 60..180 })
+      val pastel = rgb(575, 325)
+      assertTrue("pastel $pastel", pastel[2] > pastel[1] && pastel[1] > pastel[0] && pastel[2] - pastel[0] >= 25)
+    } finally {
+      page.release()
+      filtered.release()
+    }
+  }
+
+  @Test
   fun blackWhiteKeepsGrayscaleDetail() {
     val page = litPage()
     val filtered = DocumentFilters.apply(page, DocumentFilter.BLACKWHITE)

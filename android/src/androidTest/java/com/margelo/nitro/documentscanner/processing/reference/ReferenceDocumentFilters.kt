@@ -18,42 +18,13 @@ import org.opencv.imgproc.Imgproc
 /** Test-only pre-migration Kotlin reference; sharpness depth changes use separate matrices. */
 internal object ReferenceDocumentFilters {
   /**
-   * Returns [rgba] filtered as a new Mat the caller releases: three-channel BGR for `none` and `enhance`, one channel
-   * for `grayscale` and `blackWhite`. Both retain gray edge pixels; `blackWhite` darkens the text more strongly.
+   * Returns [rgba] filtered as a new Mat the caller releases: three-channel BGR for `none`, one channel for `grayscale`
+   * and `blackWhite`. Both retain gray edge pixels; `blackWhite` darkens the text more strongly. `enhance` is not
+   * modelled.
    */
   fun apply(rgba: Mat, filter: DocumentFilter): Mat = when (filter) {
     DocumentFilter.NONE -> bgr(rgba)
-    DocumentFilter.ENHANCE -> {
-      val page = bgr(rgba)
-      val channels = List(3) { Mat() }
-      try {
-        val (level, gains) = evenLighting(page)
-        try {
-          // One illumination for all channels keeps each colour's ratios, so coloured areas keep their colour. The
-          // white balance rides in the divide's scale, saving a pass over the page.
-          FieldKernels.divide(page, channels, level, DoubleArray(3) { 255.0 * gains[it] })
-        } finally {
-          level.release()
-        }
-        Core.merge(channels, page)
-        // One measurement from the evened luminance serves every channel, as the lighting estimate does.
-        val gray = Mat()
-        val detail = try {
-          Imgproc.cvtColor(page, gray, Imgproc.COLOR_BGR2GRAY)
-          ReferenceInkDetail.measure(gray, SHARPEN_AMOUNT)
-        } finally {
-          gray.release()
-        }
-        detail.use { finish(channels, it) }
-        Core.merge(channels, page)
-        page
-      } catch (error: Throwable) {
-        page.release()
-        throw error
-      } finally {
-        channels.forEach(Mat::release)
-      }
-    }
+    DocumentFilter.ENHANCE -> throw IllegalArgumentException("Enhance is checked against engine fixtures")
     DocumentFilter.GRAYSCALE -> evenGray(rgba).also { gray -> ReferenceInkDetail.measure(gray, SHARPEN_AMOUNT).use { finish(listOf(gray), it) } }
     DocumentFilter.BLACKWHITE -> evenGray(rgba).also { gray ->
       ReferenceInkDetail.measure(gray, SHARPEN_AMOUNT).use { finish(listOf(gray), it, document = true) }

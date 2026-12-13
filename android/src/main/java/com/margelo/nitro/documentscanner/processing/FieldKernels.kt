@@ -23,7 +23,10 @@ internal object FieldKernels {
     )
   }
 
-  /** Multiplies the colour channels of the 8-bit RGBA [rgba] in place by [gain]; alpha is unchanged. */
+  /**
+   * Multiplies the colour channels of the 8-bit RGBA [rgba] in place by [gain], at most until the brightest channel
+   * reaches white, so each pixel keeps its channel ratios; alpha is unchanged.
+   */
   fun gain(rgba: Mat, gain: Mat) {
     ReactNativeDocumentScannerOnLoad.initializeNative()
     gainNative(rgba.nativeObj, gain.nativeObj)
@@ -33,6 +36,7 @@ internal object FieldKernels {
    * Divides each channel c of the 8-bit [source], one or three, by the paper and multiplies it by [scales][c], into the
    * 8-bit [into][c]; with one channel, [into] may hold [source] itself. The paper is the float [level] enlarged and
    * rounded to 8 bits, as Imgproc.resize and convertTo would; where it is zero the result is zero, as Core.divide.
+   * With three channels, a pixel whose brightest channel passes white is scaled down whole, keeping its ratios.
    */
   fun divide(source: Mat, into: List<Mat>, level: Mat, scales: DoubleArray) {
     ReactNativeDocumentScannerOnLoad.initializeNative()

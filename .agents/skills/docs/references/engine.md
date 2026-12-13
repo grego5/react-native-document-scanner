@@ -12,6 +12,14 @@
 - Shared geometry and filters render from original pixels. Warp precedes shadow removal and the selected filter. The shared PDF writer owns placement and eligible compressed payload reuse. Platform adapters own fallback encoding and file publication.
 - Keep `format: auto` as page policy through filter edits. It resolves to four-bit gray PNG for black-and-white and JPEG otherwise. Explicit PNG requires a grayscale or black-and-white filter.
 
+## Filters and shadow removal
+
+- Shadow removal only lifts uneven light. It estimates the paper's illumination from pixels near the paper's colour, which is the most common bright colour, so printed blocks, photos and highlights keep their tone. A smooth fit grown outward from the brightest paper, so it follows gradual fall-off but not a step down to a panel, plus a coarse-to-fine fill carries that estimate under content. The gain is one factor per pixel for all channels, between 1 and 2, eased toward 1 where little paper was seen. It stops where the brightest channel reaches white, so colours keep their ratios.
+- A soft boundary toward lit paper indicates a shadow. Crisp boundaries favor printed content even where the crop cuts through a panel. Hard-edged shadows may therefore stay partly dark.
+- Enhance shares the same paper estimate. It divides by one paper level per pixel and clips each pixel whole, keeping channel ratios. Contrast, ink deepening and sharpening act on luminance, and colour follows that change only partly, so pastels and colour fills are kept. Neutral pixels stay neutral, so edges get no colour fringes.
+- Enhance white balance needs paper whose colour agrees across the page. Warm casts look like cream paper, so only mild ones are removed. The correction range increases gradually as blue rises above both red and green, protecting green and magenta paper.
+- Grayscale and Black & White keep their own lighting estimate and tone curves. With shadow removal on, the combined call gives the same pixels as shadow removal followed by the filter.
+
 ## Corner model
 
 - Native validation requires one float32 RGB input `[1, H, W, 3]` and one float32 output `[1, 9]`. Preprocessing applies crop and orientation before resizing to the model's dimensions. RGB normalization uses ImageNet mean `(0.485, 0.456, 0.406)` and deviation `(0.229, 0.224, 0.225)`.

@@ -11,6 +11,7 @@ import com.margelo.nitro.documentscanner.DocumentPoint
 import com.margelo.nitro.documentscanner.DocumentCorners
 import com.margelo.nitro.documentscanner.DocumentRenderOptions
 import java.io.File
+import kotlin.math.exp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,9 +24,23 @@ import org.opencv.core.Scalar
 class ShadowRemovalTest {
   private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-  @Test fun hardShadowIsLiftedAndInkStaysDark() {
-    // Text lines over the whole page; the lower half lies in a shadow at half the light.
+  @Test fun crispEdgePanelIsPreservedAndInkStaysDark() {
+    // A crisp step to half the light reads as a gray panel cut by the crop, not as a shadow, and keeps its tone.
     val page = textPage { _, y -> if (y >= HEIGHT / 2) .5 else 1.0 }
+    try {
+      ShadowRemoval.apply(page)
+      assertEquals("lit paper", 240.0, page.get(100, 30)[1], 3.0)
+      assertEquals("panel", 120.0, page.get(500, 30)[1], 3.0)
+      assertEquals("panel ink", 20.0, page.get(INK_Y + 400, 100)[1], 3.0)
+      assertEquals("alpha", 255.0, page.get(500, 30)[3], 0.0)
+    } finally {
+      page.release()
+    }
+  }
+
+  @Test fun softEdgeShadowIsLiftedAndInkStaysDark() {
+    // The same step through a gradual penumbra of a few dozen rows is a shadow.
+    val page = textPage { _, y -> 1.0 - .5 / (1.0 + exp(-(y - HEIGHT / 2) / 12.0)) }
     try {
       ShadowRemoval.apply(page)
       assertEquals("lit paper", 240.0, page.get(100, 30)[1], 3.0)

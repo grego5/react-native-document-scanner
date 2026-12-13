@@ -39,7 +39,10 @@ void FieldKernels::inkNative(alias_ref<jclass>, alias_ref<JArrayLong> channelAdd
   document_scanner::internal::ink(channels, blurred, ink, *reinterpret_cast<cv::Mat*>(deepenAddress), *reinterpret_cast<cv::Mat*>(amountAddress));
 }
 
-/** Multiplies the colour channels of the 8-bit RGBA [rgba] in place by [gain] enlarged; alpha is unchanged. */
+/**
+ * Multiplies the colour channels of the 8-bit RGBA [rgba] in place by [gain] enlarged, at most until the brightest
+ * channel reaches white; alpha is unchanged.
+ */
 void FieldKernels::gainNative(alias_ref<jclass>, jlong rgbaAddress, jlong gainAddress) {
   cv::Mat& rgba = *reinterpret_cast<cv::Mat*>(rgbaAddress);
   document_scanner::internal::gain(rgba, *reinterpret_cast<cv::Mat*>(gainAddress));
@@ -47,7 +50,8 @@ void FieldKernels::gainNative(alias_ref<jclass>, jlong rgbaAddress, jlong gainAd
 
 /**
  * Each channel c of the 8-bit [source], 1 or 3 interleaved, divided by the paper (see paperRow) with scale [scales][c],
- * into the single-channel 8-bit [into][c], already sized; with one channel, [into] may be [source].
+ * into the single-channel 8-bit [into][c], already sized; with one channel, [into] may be [source]. With three, a pixel
+ * whose brightest channel passes white is scaled down whole.
  */
 void FieldKernels::divideNative(alias_ref<jclass>, jlong sourceAddress, alias_ref<JArrayLong> intoAddresses, jlong levelAddress,
                                 alias_ref<JArrayFloat> scaleValues) {

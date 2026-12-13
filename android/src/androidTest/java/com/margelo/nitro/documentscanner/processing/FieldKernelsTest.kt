@@ -41,16 +41,20 @@ class FieldKernelsTest {
     }
   }
 
-  @Test fun gainMatchesWholeImageArithmeticAndKeepsAlpha() {
+  @Test fun gainStopsAtWhiteAndKeepsRatiosAndAlpha() {
     OpenCvRuntime.ensureLoaded()
     val gain = small(1.0, 2.0)
     for ((width, height) in SIZES) {
       val rgba = noise(height, width, CvType.CV_8UC4)
-      val pixels = Mat().also { rgba.convertTo(it, CvType.CV_32FC4) }
-      val g = enlarged(gain, width, height)
-      val gains = Mat().also { Core.merge(listOf(g, g, g, Mat(height, width, CvType.CV_32F, Scalar(1.0))), it) }
-      Core.multiply(pixels, gains, pixels)
-      val expected = Mat().also { pixels.convertTo(it, CvType.CV_8UC4) }
+      val g = FloatArray(width * height).also { enlarged(gain, width, height).get(0, 0, it) }
+      val pixels = ByteArray(width * height * 4).also { rgba.get(0, 0, it) }
+      // Each pixel takes the gain only until its brightest channel reaches white.
+      for (p in 0 until width * height) {
+        val top = (0..2).maxOf { pixels[4 * p + it].toInt() and 255 }.coerceAtLeast(1)
+        val factor = minOf(g[p], 255f / top)
+        for (c in 0..2) pixels[4 * p + c] = Math.rint(((pixels[4 * p + c].toInt() and 255) * factor).toDouble()).toInt().coerceIn(0, 255).toByte()
+      }
+      val expected = Mat(height, width, CvType.CV_8UC4).apply { put(0, 0, pixels) }
       val alpha = Mat().also { Core.extractChannel(rgba, it, 3) }
       FieldKernels.gain(rgba, gain)
       assertClose("gain ${width}x$height", expected, rgba)
@@ -59,7 +63,7 @@ class FieldKernelsTest {
     }
   }
 
-  @Test fun dividesMatchResizeAndCoreDivide() {
+  @Test fun dividesMatchResizeAndRatioKeepingDivide() {
     OpenCvRuntime.ensureLoaded()
     // From zero, so some paper rounds to zero, which divides to zero.
     val level = small(0.0, 255.0)
@@ -68,10 +72,21 @@ class FieldKernelsTest {
       val bgr = noise(height, width, CvType.CV_8UC3)
       val scales = doubleArrayOf(255.0 * 1.1, 255.0, 255.0 * .9)
       val channels = ArrayList<Mat>().also { Core.split(bgr, it) }
-      val expected = channels.mapIndexed { c, channel -> Mat().also { Core.divide(channel, paper, it, scales[c]) } }
       val actual = List(3) { Mat() }
       FieldKernels.divide(bgr, actual, level, scales)
-      expected.zip(actual).forEach { (wanted, got) -> assertClose("divide ${width}x$height", wanted, got) }
+      // Each channel divided by the paper; where the brightest passes white, all three scale down together.
+      val levels = ByteArray(width * height).also { paper.get(0, 0, it) }
+      val source = ByteArray(width * height * 3).also { bgr.get(0, 0, it) }
+      val wanted = List(3) { ByteArray(width * height) }
+      for (p in 0 until width * height) {
+        val l = levels[p].toInt() and 255
+        val v = DoubleArray(3) { c -> if (l == 0) 0.0 else (source[3 * p + c].toInt() and 255) * scales[c] / l }
+        val fit = v.max().let { if (it > 255) 255 / it else 1.0 }
+        for (c in 0..2) wanted[c][p] = Math.rint(v[c] * fit).toInt().coerceIn(0, 255).toByte()
+      }
+      wanted.zip(actual).forEach { (bytes, got) ->
+        assertClose("divide ${width}x$height", Mat(height, width, CvType.CV_8U).apply { put(0, 0, bytes) }, got)
+      }
 
       val gray = channels[1].clone()
       val wantedGray = Mat().also { Core.divide(gray, paper, it, 255.0) }

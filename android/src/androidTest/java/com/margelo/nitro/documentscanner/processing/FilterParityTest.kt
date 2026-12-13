@@ -49,19 +49,17 @@ class FilterParityTest {
     } finally { bitmap.recycle(); source.release(); opaque.release() }
   }
 
-  @Test fun preEncodingPixelsMatchCorrectedReference() {
+  @Test fun preEncodingPixelsMatchEngineFixtures() {
     OpenCvRuntime.ensureLoaded()
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     for (kind in listOf("page", "empty")) for (shadow in listOf(false, true)) for (filter in DocumentFilter.entries) {
       val source = fixture(kind)
       val before = ByteArray(W * H * 4).also { source.get(0, 0, it) }
-      val referenceSource = source.clone()
-      val reference = try {
-        if (shadow) ReferenceShadowRemoval.apply(referenceSource)
-        ReferenceDocumentFilters.apply(referenceSource, filter)
-      } finally { referenceSource.release() }
-      val referenceBytes = ByteArray(W * H * reference.channels()).also { reference.get(0, 0, it) }
-      reference.release()
+      // The Kotlin reference models the page and the monochrome filters only without shadow removal.
+      val referenceBytes = if (shadow || filter == DocumentFilter.ENHANCE) null else {
+        val reference = ReferenceDocumentFilters.apply(source, filter)
+        try { ByteArray(W * H * reference.channels()).also { reference.get(0, 0, it) } } finally { reference.release() }
+      }
       val combined = DocumentFilters.apply(source, filter, shadow)
       assertArrayEquals(before, ByteArray(W * H * 4).also { source.get(0, 0, it) })
       val name = "$kind-${filter.name}-$shadow.raw"
@@ -72,7 +70,7 @@ class FilterParityTest {
         val bytes = ByteArray(W * H * filtered.channels()).also { filtered.get(0, 0, it) }
         // Android asset packaging expands .gz and exposes the path without that suffix.
         val expected = instrumentation.context.assets.open("parity/filters/$name").use { it.readBytes() }
-        assertArrayEquals("Corrected Kotlin reference changed", expected, referenceBytes)
+        if (referenceBytes != null) assertArrayEquals("Kotlin reference changed", expected, referenceBytes)
         assertArrayEquals(bytes, ByteArray(W * H * combined.channels()).also { combined.get(0, 0, it) })
         assertEquals(name, expected.size, bytes.size)
         var worst = 0
