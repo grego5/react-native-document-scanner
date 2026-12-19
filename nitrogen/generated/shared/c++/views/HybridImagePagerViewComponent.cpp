@@ -22,7 +22,6 @@ namespace margelo::nitro::documentscanner::views {
                                                        const react::RawProps& rawProps):
     react::ViewProps(context, sourceProps, rawProps, filterObjectKeys),
     session(nitro::ReactProp<std::shared_ptr<HybridScanSessionSpec>>::fromRawValue("ImagePagerView", "session", rawProps, sourceProps.session)),
-    pageIds(nitro::ReactProp<std::optional<std::vector<std::string>>>::fromRawValue("ImagePagerView", "pageIds", rawProps, sourceProps.pageIds)),
     direction(nitro::ReactProp<std::optional<ImagePagerDirection>>::fromRawValue("ImagePagerView", "direction", rawProps, sourceProps.direction)),
     selectedPageId(nitro::ReactProp<std::string>::fromRawValue("ImagePagerView", "selectedPageId", rawProps, sourceProps.selectedPageId)),
     swipeEnabled(nitro::ReactProp<std::optional<bool>>::fromRawValue("ImagePagerView", "swipeEnabled", rawProps, sourceProps.swipeEnabled)),
@@ -42,7 +41,6 @@ namespace margelo::nitro::documentscanner::views {
   bool HybridImagePagerViewProps::filterObjectKeys(const std::string& propName) {
     switch (hashString(propName)) {
       case hashString("session"): return true;
-      case hashString("pageIds"): return true;
       case hashString("direction"): return true;
       case hashString("selectedPageId"): return true;
       case hashString("swipeEnabled"): return true;

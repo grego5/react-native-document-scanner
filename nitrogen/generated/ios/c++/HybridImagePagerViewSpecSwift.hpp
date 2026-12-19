@@ -59,10 +59,9 @@ namespace margelo::nitro::documentscanner { struct ImageFrame; }
 
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
-#include <string>
-#include <vector>
-#include <optional>
 #include "ImagePagerDirection.hpp"
+#include <optional>
+#include <string>
 #include <functional>
 #include "TextReadingOptions.hpp"
 #include "TextRegion.hpp"
@@ -70,6 +69,7 @@ namespace margelo::nitro::documentscanner { struct ImageFrame; }
 #include "AndroidTextRecognitionOptions.hpp"
 #include "TextScript.hpp"
 #include "IosTextRecognitionOptions.hpp"
+#include <vector>
 #include "TextRecognitionLevel.hpp"
 #include "PageTextBoxStyle.hpp"
 #include "PageTextBoxColors.hpp"
@@ -137,13 +137,6 @@ namespace margelo::nitro::documentscanner {
     }
     inline void setSession(const std::shared_ptr<HybridScanSessionSpec>& session) noexcept override {
       _swiftPart.setSession(session);
-    }
-    inline std::optional<std::vector<std::string>> getPageIds() noexcept override {
-      auto __result = _swiftPart.getPageIds();
-      return __result;
-    }
-    inline void setPageIds(const std::optional<std::vector<std::string>>& pageIds) noexcept override {
-      _swiftPart.setPageIds(pageIds);
     }
     inline std::optional<ImagePagerDirection> getDirection() noexcept override {
       auto __result = _swiftPart.getDirection();

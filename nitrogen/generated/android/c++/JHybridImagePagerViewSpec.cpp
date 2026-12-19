@@ -55,11 +55,10 @@ namespace margelo::nitro::documentscanner { struct ImageFrame; }
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
 #include "JHybridScanSessionSpec.hpp"
-#include <string>
-#include <vector>
-#include <optional>
 #include "ImagePagerDirection.hpp"
+#include <optional>
 #include "JImagePagerDirection.hpp"
+#include <string>
 #include <functional>
 #include "JFunc_void_std__string.hpp"
 #include <NitroModules/JNICallable.hpp>
@@ -75,6 +74,7 @@ namespace margelo::nitro::documentscanner { struct ImageFrame; }
 #include "JTextScript.hpp"
 #include "IosTextRecognitionOptions.hpp"
 #include "JIosTextRecognitionOptions.hpp"
+#include <vector>
 #include "TextRecognitionLevel.hpp"
 #include "JTextRecognitionLevel.hpp"
 #include "PageTextBoxStyle.hpp"
@@ -146,33 +146,6 @@ namespace margelo::nitro::documentscanner {
   void JHybridImagePagerViewSpec::setSession(const std::shared_ptr<HybridScanSessionSpec>& session) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JHybridScanSessionSpec::JavaPart> /* session */)>("setSession");
     method(_javaPart, std::dynamic_pointer_cast<JHybridScanSessionSpec>(session)->getJavaPart());
-  }
-  std::optional<std::vector<std::string>> JHybridImagePagerViewSpec::getPageIds() {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JArrayClass<jni::JString>>()>("getPageIds");
-    auto __result = method(_javaPart);
-    return __result != nullptr ? std::make_optional([&](auto&& __input) {
-      size_t __size = __input->size();
-      std::vector<std::string> __vector;
-      __vector.reserve(__size);
-      for (size_t __i = 0; __i < __size; __i++) {
-        auto __element = __input->getElement(__i);
-        __vector.push_back(__element->toStdString());
-      }
-      return __vector;
-    }(__result)) : std::nullopt;
-  }
-  void JHybridImagePagerViewSpec::setPageIds(const std::optional<std::vector<std::string>>& pageIds) {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JArrayClass<jni::JString>> /* pageIds */)>("setPageIds");
-    method(_javaPart, pageIds.has_value() ? [&](auto&& __input) {
-      size_t __size = __input.size();
-      jni::local_ref<jni::JArrayClass<jni::JString>> __array = jni::JArrayClass<jni::JString>::newArray(__size);
-      for (size_t __i = 0; __i < __size; __i++) {
-        const auto& __element = __input[__i];
-        auto __elementJni = jni::make_jstring(__element);
-        __array->setElement(__i, *__elementJni);
-      }
-      return __array;
-    }(pageIds.value()) : nullptr);
   }
   std::optional<ImagePagerDirection> JHybridImagePagerViewSpec::getDirection() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JImagePagerDirection>()>("getDirection");

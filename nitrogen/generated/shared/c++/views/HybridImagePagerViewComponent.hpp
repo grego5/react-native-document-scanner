@@ -19,10 +19,9 @@
 
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
-#include <string>
-#include <vector>
-#include <optional>
 #include "ImagePagerDirection.hpp"
+#include <optional>
+#include <string>
 #include <functional>
 #include "TextReadingOptions.hpp"
 #include "PageTextRead.hpp"
@@ -51,7 +50,6 @@ namespace margelo::nitro::documentscanner::views {
 
   public:
     nitro::ReactProp<std::shared_ptr<HybridScanSessionSpec>> session;
-    nitro::ReactProp<std::optional<std::vector<std::string>>> pageIds;
     nitro::ReactProp<std::optional<ImagePagerDirection>> direction;
     nitro::ReactProp<std::string> selectedPageId;
     nitro::ReactProp<std::optional<bool>> swipeEnabled;
@@ -67,7 +65,6 @@ namespace margelo::nitro::documentscanner::views {
     [[nodiscard]]
     bool hasSameProps(const HybridImagePagerViewProps& other) const noexcept {
       return session.hasSameValue(other.session) &&
-             pageIds.hasSameValue(other.pageIds) &&
              direction.hasSameValue(other.direction) &&
              selectedPageId.hasSameValue(other.selectedPageId) &&
              swipeEnabled.hasSameValue(other.swipeEnabled) &&
@@ -84,7 +81,6 @@ namespace margelo::nitro::documentscanner::views {
     [[nodiscard]]
     bool hasAnyProvidedProps() const noexcept {
       return session.isProvided() ||
-             pageIds.isProvided() ||
              direction.isProvided() ||
              selectedPageId.isProvided() ||
              swipeEnabled.isProvided() ||

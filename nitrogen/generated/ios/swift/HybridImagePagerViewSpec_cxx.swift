@@ -139,36 +139,6 @@ open class HybridImagePagerViewSpec_cxx {
     }
   }
   
-  public final var pageIds: bridge.std__optional_std__vector_std__string__ {
-    @inline(__always)
-    get {
-      return { () -> bridge.std__optional_std__vector_std__string__ in
-        if let __unwrappedValue = self.__implementation.pageIds {
-          return bridge.create_std__optional_std__vector_std__string__({ () -> bridge.std__vector_std__string_ in
-            var __vector = bridge.create_std__vector_std__string_(__unwrappedValue.count)
-            for __item in __unwrappedValue {
-              __vector.push_back(std.string(__item))
-            }
-            return __vector
-          }())
-        } else {
-          return .init()
-        }
-      }()
-    }
-    @inline(__always)
-    set {
-      self.__implementation.pageIds = { () -> [String]? in
-        if bridge.has_value_std__optional_std__vector_std__string__(newValue) {
-          let __unwrapped = bridge.get_std__optional_std__vector_std__string__(newValue)
-          return __unwrapped.map({ __item in String(__item) })
-        } else {
-          return nil
-        }
-      }()
-    }
-  }
-  
   public final var direction: bridge.std__optional_ImagePagerDirection_ {
     @inline(__always)
     get {

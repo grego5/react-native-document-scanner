@@ -11,8 +11,6 @@ open class HybridImagePagerView(
 ) : HybridImagePagerViewSpec() {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var boundState: ScanSessionState? = null
-  private var previousSelection: String? = null
-  private var previousInput: List<String>? = null
   private var unsubscribe: (() -> Unit)? = null
   private var displayedPageIds: List<String> = emptyList()
   private var displayedPageIdSet: HashSet<String> = HashSet()
@@ -31,7 +29,6 @@ open class HybridImagePagerView(
     get() = pager
 
   override lateinit var session: HybridScanSessionSpec
-  override var pageIds: Array<String>? = null
   override var direction: ImagePagerDirection? = null
   override var selectedPageId: String = ""
   override var swipeEnabled: Boolean? = null
@@ -51,30 +48,21 @@ open class HybridImagePagerView(
     if (state !== boundState) {
       unsubscribe?.invoke()
       boundState = state
-      previousInput = null
-      previousSelection = null
       unsubscribe = state?.takeUnless { it.isClosed }?.observe { change ->
         if (change.closed || change.pageIds != null || change.removedPageIds.isNotEmpty() ||
           change.updatedPages.keys.any { it !in displayedPageIdSet }) refreshPages()
       }?.unsubscribe
     }
-    val input = pageIds?.toList()
-    try {
-      if (input != null && input != previousInput && state?.isClosed == false) {
-        state.setPageOrder(input)
-      }
-      previousInput = input
-      if (selectedPageId != previousSelection && selectedPageId.isNotEmpty() && state?.isClosed == false) {
-        requireInput(state.hasPage(selectedPageId)) { "Selected page must belong to the session." }
-      }
-      previousSelection = selectedPageId
-      refreshPages()
-    } catch (error: Throwable) {
+    if (state == null) {
       displayedPageIds = emptyList()
       displayedPageIdSet = HashSet()
       pager.setPages(emptyList(), null)
-      onError?.invoke(scannerFailure(error, ScannerErrorCode.INPUT_INVALID))
+      onError?.invoke(
+        scannerFailure(IllegalArgumentException("Session must be a native scan session."), ScannerErrorCode.INPUT_INVALID),
+      )
+      return
     }
+    refreshPages()
   }
 
   private fun refreshPages() {
@@ -89,9 +77,7 @@ open class HybridImagePagerView(
     displayedPageIds = snapshot.pageIds.asList()
     displayedPageIdSet = HashSet(displayedPageIds)
     pager.setPages(displayedPageIds, state)
-    val selected = displayedPageIds.indexOf(selectedPageId)
-    if (selected >= 0) pager.show(selected)
-
+    pager.show(displayedPageIds.indexOf(selectedPageId).takeIf { it >= 0 })
   }
 
   override fun startTextReading() {

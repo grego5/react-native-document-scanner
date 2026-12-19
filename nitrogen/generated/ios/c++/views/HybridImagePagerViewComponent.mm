@@ -104,12 +104,6 @@ using namespace margelo::nitro::documentscanner::views;
           : !newViewProps.session.hasSameValue(oldViewProps->session)) {
       swiftPart.setSession(newViewProps.session.get());
     }
-    // pageIds: optional
-    if (oldViewProps == nullptr
-          ? newViewProps.pageIds.isProvided()
-          : !newViewProps.pageIds.hasSameValue(oldViewProps->pageIds)) {
-      swiftPart.setPageIds(newViewProps.pageIds.get());
-    }
     // direction: optional
     if (oldViewProps == nullptr
           ? newViewProps.direction.isProvided()

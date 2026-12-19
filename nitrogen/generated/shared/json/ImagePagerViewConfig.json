@@ -5,7 +5,6 @@
   "directEventTypes": {},
   "validAttributes": {
     "session": true,
-    "pageIds": true,
     "direction": true,
     "selectedPageId": true,
     "swipeEnabled": true,

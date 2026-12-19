@@ -205,6 +205,9 @@ final class ImagePagerTests: XCTestCase {
     pager.view.setPages(["b", "c", "a"], state: state)
     XCTAssertEqual(pager.view.current, 0)
     XCTAssertEqual(pager.offset, 0)
+    pager.view.show(1) // The same index now requests C, not B.
+    XCTAssertEqual(pager.view.current, 1)
+    pager.view.show(0)
     pager.view.setPages(["c", "d", "b", "a"], state: state)
     XCTAssertEqual(pager.view.current, 2)
     XCTAssertEqual(pager.offset, 640)
@@ -319,90 +322,140 @@ final class ImagePagerTests: XCTestCase {
   // MARK: Hybrid
 
   @MainActor
-  func testHybridSelectsByIdAcrossOrderChangesAndRejectsUnknownSelection() throws {
+  func testHybridFollowsSessionOrderAndIgnoresUnknownSelection() throws {
     let state = try session()
     try ["a", "b", "c"].forEach { try admit(state, $0) }
     let hybrid = HybridImagePagerView()
     var errors: [ScannerErrorCode] = []
     hybrid.onError = { errors.append($0.code) }
     hybrid.session = HybridScanSession(state: state)
-    hybrid.pageIds = ["a", "b", "c"]
     hybrid.selectedPageId = "b"
     hybrid.afterUpdate()
     let pager = try XCTUnwrap(hybrid.view as? ImagePagerView)
+    XCTAssertEqual(pager.pageIds, ["a", "b", "c"])
     XCTAssertEqual(pager.current, 1)
-    hybrid.pageIds = ["b", "c", "a"]
-    hybrid.afterUpdate()
+
+    try state.setPageOrder(["b", "c", "a"])
+    waitUntil("reordered to b,c,a") { pager.pageIds == ["b", "c", "a"] }
     XCTAssertEqual(pager.current, 0)
-    XCTAssertEqual(state.snapshot().pageIds, ["b", "c", "a"])
-    // Following the session does not reset its retained order.
-    hybrid.pageIds = nil
-    hybrid.afterUpdate()
+
     try state.setPageOrder(["c", "b", "a"])
-    waitUntil("observed order") { pager.pageIds == ["c", "b", "a"] }
+    waitUntil("reordered to c,b,a") { pager.pageIds == ["c", "b", "a"] }
     XCTAssertEqual(pager.current, 1)
+
     hybrid.selectedPageId = "a"
     hybrid.afterUpdate()
     XCTAssertEqual(pager.current, 2)
-    XCTAssertEqual(errors, [])
+
+    // Repeated stale selections keep the shown page without error or blanking.
     hybrid.selectedPageId = "missing"
     hybrid.afterUpdate()
-    XCTAssertEqual(errors, [.inputInvalid])
-    XCTAssertEqual(pager.collectionView.numberOfItems(inSection: 0), 0)
+    hybrid.selectedPageId = "still-missing"
+    hybrid.afterUpdate()
+    XCTAssertEqual(errors, [])
+    XCTAssertEqual(pager.collectionView.numberOfItems(inSection: 0), 3)
+    XCTAssertEqual(pager.current, 2)
+
+    // A later valid selection takes effect.
+    hybrid.selectedPageId = "c"
+    hybrid.afterUpdate()
+    XCTAssertEqual(pager.current, 0)
+
+    // C takes B's former index while React holds a stale selection.
+    try state.setPageOrder(["a", "b", "c"])
+    waitUntil("restored order") { pager.pageIds == ["a", "b", "c"] }
+    hybrid.selectedPageId = "b"
+    hybrid.afterUpdate()
+    XCTAssertEqual(pager.current, 1)
+    hybrid.selectedPageId = "missing"
+    hybrid.afterUpdate()
+    try state.removePage("a")
+    waitUntil("removed a") { pager.pageIds == ["b", "c"] }
+    XCTAssertEqual(pager.current, 0)
+    hybrid.selectedPageId = "c"
+    hybrid.afterUpdate()
+    XCTAssertEqual(pager.current, 1)
+    XCTAssertEqual(errors, [])
+
     hybrid.onDropView()
     close(state)
   }
 
   @MainActor
-  func testHybridPagesCanDisappearBeforeReactUpdatesItsProps() throws {
+  func testHybridDeletionFallbackKeepsSelectionInBoundsWithoutErrors() throws {
     let state = try session()
-    try ["a", "b"].forEach { try admit(state, $0) }
+    try ["a", "b", "c"].forEach { try admit(state, $0) }
     let hybrid = HybridImagePagerView()
     var errors: [ScannerErrorCode] = []
     var changes: [String] = []
     hybrid.onError = { errors.append($0.code) }
     hybrid.onPageChange = { changes.append($0) }
     hybrid.session = HybridScanSession(state: state)
-    hybrid.pageIds = ["a", "b"]
     hybrid.selectedPageId = "a"
     hybrid.afterUpdate()
     let pager = try XCTUnwrap(hybrid.view as? ImagePagerView)
     pager.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
     host(pager)
+
     // A settled swipe reports the page ID.
     rest(pager, on: 1)
     XCTAssertEqual(changes, ["b"])
+    hybrid.selectedPageId = "b"
+    hybrid.afterUpdate()
+    XCTAssertEqual(pager.current, 1)
 
-    try state.removePage("a")
-    hybrid.afterUpdate() // An unrelated React update still carries the deleted ID.
-    XCTAssertEqual(pager.collectionView.numberOfItems(inSection: 0), 1)
+    // Deleting B while viewing B shows C immediately, even while React still requests B.
     try state.removePage("b")
+    waitUntil("after removing b") { pager.pageIds == ["a", "c"] }
+    XCTAssertEqual(pager.current, 1)
+    XCTAssertEqual(pager.shownCell?.boundId, "c")
+    hybrid.afterUpdate() // React still holds stale selectedPageId = "b".
+    XCTAssertEqual(pager.current, 1)
+    XCTAssertEqual(pager.collectionView.numberOfItems(inSection: 0), 2)
+
+    // Deleting C next clamps to the last remaining page, A.
+    try state.removePage("c")
+    waitUntil("after removing c") { pager.pageIds == ["a"] }
+    XCTAssertEqual(pager.current, 0)
+    XCTAssertEqual(pager.shownCell?.boundId, "a")
+    hybrid.afterUpdate()
+    XCTAssertEqual(pager.current, 0)
+    XCTAssertEqual(pager.collectionView.numberOfItems(inSection: 0), 1)
+
+    // Deleting A clears the pager without error or synthetic swipe events.
+    try state.removePage("a")
+    waitUntil("after removing a") { pager.pageIds.isEmpty }
     hybrid.afterUpdate()
     XCTAssertEqual(pager.collectionView.numberOfItems(inSection: 0), 0)
-    hybrid.pageIds = []
     hybrid.selectedPageId = ""
     hybrid.afterUpdate()
     XCTAssertEqual(errors, [])
-    hybrid.pageIds = ["unknown"]
-    hybrid.selectedPageId = "unknown"
-    hybrid.afterUpdate()
-    XCTAssertEqual(errors, [.inputInvalid])
+    XCTAssertEqual(changes, ["b"])
 
     // Closing the session empties the pager without an error.
-    hybrid.pageIds = nil
-    hybrid.selectedPageId = ""
-    try admit(state, "c")
+    try admit(state, "d")
     hybrid.afterUpdate()
-    XCTAssertEqual(pager.pageIds, ["c"])
+    XCTAssertEqual(pager.pageIds, ["d"])
     close(state)
     waitUntil("closed") { pager.pageIds.isEmpty }
-    XCTAssertEqual(errors, [.inputInvalid])
+    XCTAssertEqual(errors, [])
+
+    // Replacing the session clears old bindings and shows the new session.
+    let replacement = try session()
+    try admit(replacement, "x")
+    hybrid.session = HybridScanSession(state: replacement)
+    hybrid.selectedPageId = "x"
+    hybrid.afterUpdate()
+    XCTAssertEqual(pager.pageIds, ["x"])
+    XCTAssertEqual(pager.current, 0)
+    XCTAssertEqual(errors, [])
 
     // A session that is not native is invalid input.
     hybrid.session = HybridScanSession.placeholder()
     hybrid.afterUpdate()
-    XCTAssertEqual(errors, [.inputInvalid, .inputInvalid])
+    XCTAssertEqual(errors, [.inputInvalid])
     XCTAssertEqual(changes, ["b"])
     hybrid.onDropView()
+    close(replacement)
   }
 }

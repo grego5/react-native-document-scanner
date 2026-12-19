@@ -68,8 +68,8 @@ internal class ImagePagerView(
   private var direction = ImagePagerDirection.AUTO
   internal var current = 0
     private set
-  /** The last index asked for; only a new one moves the pager, so other prop updates never interrupt a swipe. */
-  private var requested = -1
+  /** Track requests by ID so moving a page never interrupts a swipe or masks a new selection. */
+  private var requestedPageId: String? = null
   /** Set once React has dropped the pager, which may stay on screen while its screen animates away. */
   private var dropped = false
   private val snapHelper = PagerSnapHelper()
@@ -108,7 +108,11 @@ internal class ImagePagerView(
     val selected = pageIds.getOrNull(current).takeIf { state === session }
     for (index in 0 until childCount) {
       val holder = getChildViewHolder(getChildAt(index)) as PageHolder
-      if (state !== session || holder.boundId !in next) holder.loader.clear()
+      if (state !== session || holder.boundId !in next) {
+        holder.reading.stop()
+        holder.loader.clear()
+        holder.boundId = null
+      }
     }
     session = state
     pageIds = next
@@ -117,7 +121,12 @@ internal class ImagePagerView(
     if (retained != null) {
       settle(retained)
       scrollToPosition(retained)
-    } else requested = -1
+    } else {
+      requestedPageId = null
+      val fallback = current.coerceIn(0, (next.size - 1).coerceAtLeast(0))
+      settle(fallback)
+      if (next.isNotEmpty()) scrollToPosition(fallback)
+    }
   }
 
   fun setDirection(direction: ImagePagerDirection) {
@@ -134,11 +143,15 @@ internal class ImagePagerView(
     requestLayout()
   }
 
-  /** Jumps to [index], clamped to the pages, when it differs from the index asked for before. */
-  fun show(index: Int) {
-    val target = index.coerceIn(0, (pageIds.size - 1).coerceAtLeast(0))
-    if (target == requested) return
-    requested = target
+  /** A missing request leaves the displayed page in place. */
+  fun show(index: Int?) {
+    if (index == null || pageIds.isEmpty()) {
+      requestedPageId = null
+      return
+    }
+    val target = index.coerceIn(0, pageIds.lastIndex)
+    if (pageIds[target] == requestedPageId) return
+    requestedPageId = pageIds[target]
     if (target == current && childCount > 0) return
     settle(target)
     scrollToPosition(target)
@@ -178,6 +191,7 @@ internal class ImagePagerView(
     }
     session = null
     pageIds = emptyList()
+    requestedPageId = null
     imageFrame = null
   }
 

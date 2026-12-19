@@ -1523,13 +1523,13 @@ test('session views keep committed callbacks stable across page, direction and s
     const nativeOf = (element) => file === 'DocumentCropEditor' ? element : element.props.children[0]
     const render = (session, props, name) => {
       cursor = 0; effects = []
-      return nativeOf(component({ session, pageId: 'page', pageIds: ['page'], selectedPageId: 'page',
+      return nativeOf(component({ session, pageId: 'page', selectedPageId: 'page',
         onLoad: (...args) => seen.push([name, ...args]),
         onError: (error) => seen.push([name, error.code]), ...props }, null))
     }
     const first = render(firstSession, {}, 'first')
     effects.forEach((effect) => effect())
-    const second = render(secondSession, { direction: 'rtl', pageId: 'other', pageIds: ['other', 'page'] }, 'second')
+    const second = render(secondSession, { direction: 'rtl', pageId: 'other' }, 'second')
     assert.equal(first.props.onLoad, second.props.onLoad)
     assert.equal(first.props.onError, second.props.onError)
     assert.notEqual(first.props.session, second.props.session)
@@ -1543,7 +1543,7 @@ test('session views keep committed callbacks stable across page, direction and s
     if (file === 'ImagePager') {
       assert.equal(first.props.direction, 'auto')
       assert.equal(second.props.direction, 'rtl')
-      assert.deepEqual(second.props.pageIds, ['other', 'page'])
+      assert.equal('pageIds' in second.props, false)
     } else assert.equal(second.props.pageId, 'other')
     assert.equal('uri' in second.props, false)
     assert.equal('originalUri' in second.props, false)
@@ -1676,6 +1676,7 @@ test('page text reading keeps the selected text on the session, also after close
   const pager = ImagePager({ session, selectedPageId: 'page', textReading,
     onTextSelectionChange: (words, text) => picked.push(text) }, null)
   const [native, overlay] = pager.props.children
+  assert.equal('pageIds' in native.props, false)
   assert.equal(native.props.textReading, textReading)
   assert.equal(overlay.props.region, region)
   // The ref reaches the native view once it exists, and is safe before.

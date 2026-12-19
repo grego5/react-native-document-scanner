@@ -17,11 +17,10 @@ const NativeImagePager = getHostComponent<
 >('ImagePagerView', () => ImagePagerViewConfig)
 
 export interface ImagePagerProps
-  extends Omit<ImagePagerViewProps, 'hybridRef' | 'onError' | 'session' | 'pageIds' | 'textReading' | 'onTap' | 'onLongPressDrag'>,
+  extends Omit<ImagePagerViewProps, 'hybridRef' | 'onError' | 'session' | 'textReading' | 'onTap' | 'onLongPressDrag'>,
     PageTextProps,
     ViewProps {
   session: ScanSession
-  pageIds?: readonly string[]
   textReading?: TextReadingOptions
   onError?: (error: ScannerError) => void
 }
@@ -43,7 +42,7 @@ export interface ImagePagerRef {
  * under the box and lays a `TextSelection` over it; each selection is also kept as the session's `getSelectedText()`.
  */
 export const ImagePager = forwardRef<ImagePagerRef, ImagePagerProps>(function ImagePager({
-  session, pageIds, direction = 'auto', swipeEnabled = true, onPageChange, onError, onLoad, onTextRead, textReading,
+  session, direction = 'auto', swipeEnabled = true, onPageChange, onError, onLoad, onTextRead, textReading,
   textSelectionColor, textWordColor, onTextSelectionChange, style, ...props
 }, forwardedRef) {
   const reading = usePageTextReading({
@@ -55,7 +54,6 @@ export const ImagePager = forwardRef<ImagePagerRef, ImagePagerProps>(function Im
     textWordColor,
     onTextSelectionChange,
   })
-  const nativePageIds = useMemo(() => pageIds === undefined ? undefined : [...pageIds], [pageIds])
   // A stable wrapper calling the latest handler, so a new handler each render does not reach native.
   const handlers = useRef<{
     onPageChange?: ImagePagerProps['onPageChange']
@@ -101,7 +99,6 @@ export const ImagePager = forwardRef<ImagePagerRef, ImagePagerProps>(function Im
       <NativeImagePager
         {...props}
         style={StyleSheet.absoluteFill}
-        pageIds={nativePageIds}
         session={getNativeScanSession(session)}
         direction={direction}
         swipeEnabled={swipeEnabled}

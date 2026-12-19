@@ -16,8 +16,6 @@ namespace margelo::nitro::documentscanner {
     registerHybrids(this, [](Prototype& prototype) {
       prototype.registerHybridGetter("session", &HybridImagePagerViewSpec::getSession);
       prototype.registerHybridSetter("session", &HybridImagePagerViewSpec::setSession);
-      prototype.registerHybridGetter("pageIds", &HybridImagePagerViewSpec::getPageIds);
-      prototype.registerHybridSetter("pageIds", &HybridImagePagerViewSpec::setPageIds);
       prototype.registerHybridGetter("direction", &HybridImagePagerViewSpec::getDirection);
       prototype.registerHybridSetter("direction", &HybridImagePagerViewSpec::setDirection);
       prototype.registerHybridGetter("selectedPageId", &HybridImagePagerViewSpec::getSelectedPageId);

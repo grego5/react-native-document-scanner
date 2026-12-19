@@ -23,8 +23,6 @@ export interface ImagePagerViewProps extends HybridViewProps {
    * (Android JPEG; iOS TIFF/JPEG/PNG); renders use JPEG/PNG. Paths stay session-private.
    * New renders retain the previous image until replacement decodes. */
   session: ScanSession
-  /** Optional complete order to apply to the session. Omit to follow its stored order. */
-  pageIds?: string[]
   /** Inherit Android direction, or override it for this pager. */
   direction?: ImagePagerDirection
   /** Selected logical page ID; empty selects no page. */

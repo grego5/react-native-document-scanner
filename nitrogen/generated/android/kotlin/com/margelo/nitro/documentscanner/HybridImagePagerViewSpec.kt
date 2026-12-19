@@ -37,12 +37,6 @@ abstract class HybridImagePagerViewSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
-  abstract var pageIds: Array<String>?
-  
-  @get:DoNotStrip
-  @get:Keep
-  @set:DoNotStrip
-  @set:Keep
   abstract var direction: ImagePagerDirection?
   
   @get:DoNotStrip

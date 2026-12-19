@@ -52,8 +52,6 @@ namespace margelo::nitro::documentscanner {
     // Properties
     std::shared_ptr<HybridScanSessionSpec> getSession() override;
     void setSession(const std::shared_ptr<HybridScanSessionSpec>& session) override;
-    std::optional<std::vector<std::string>> getPageIds() override;
-    void setPageIds(const std::optional<std::vector<std::string>>& pageIds) override;
     std::optional<ImagePagerDirection> getDirection() override;
     void setDirection(std::optional<ImagePagerDirection> direction) override;
     std::string getSelectedPageId() override;

@@ -37,9 +37,8 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
     frameBox.set(frame)
   }
   private(set) var current = 0
-  /// The last index asked for; only a new one moves the pager, so other prop updates
-  /// never interrupt a swipe.
-  private var requested = -1
+  /// Track requests by ID so moving a page never interrupts a swipe or masks a new selection.
+  private var requestedPageId: String?
   private var session: ScanSessionState?
   private(set) var pageIds: [String] = []
   private var direction = ImagePagerDirection.auto
@@ -112,7 +111,7 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
       current = retained
     } else {
       // The host chooses the next selection; meanwhile the pager stays where it is.
-      requested = -1
+      requestedPageId = nil
       current = min(current, max(next.count - 1, 0))
     }
     collectionView.reloadData()
@@ -121,11 +120,7 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
       collectionView.setContentOffset(CGPoint(x: CGFloat(slot) * layout.pageSize.width - collectionView.contentInset.left, y: 0), animated: false)
     }
     collectionView.layoutIfNeeded()
-    if retained != nil {
-      settle(current)
-    } else {
-      updateScrolling()
-    }
+    settle(current)
   }
 
   func setDirection(_ next: ImagePagerDirection) {
@@ -146,11 +141,15 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
     layout.mirrored = direction == .rtl || (direction == .auto && effectiveUserInterfaceLayoutDirection == .rightToLeft)
   }
 
-  /// Jumps to `index`, clamped to the pages, when it differs from the index asked for before.
-  func show(_ index: Int) {
-    let target = min(max(index, 0), max(pageIds.count - 1, 0))
-    guard target != requested else { return }
-    requested = target
+  /// A missing request leaves the displayed page in place.
+  func show(_ index: Int?) {
+    guard let index, !pageIds.isEmpty else {
+      requestedPageId = nil
+      return
+    }
+    let target = min(max(index, 0), pageIds.count - 1)
+    guard pageIds[target] != requestedPageId else { return }
+    requestedPageId = pageIds[target]
     if target == current && !collectionView.visibleCells.isEmpty { return }
     settle(target)
     scroll(to: target)
@@ -163,7 +162,7 @@ final class ImagePagerView: UIView, UICollectionViewDataSource, UICollectionView
     pageIds = []
     current = 0
     setImageFrame(nil)
-    requested = -1
+    requestedPageId = nil
     collectionView.reloadData()
   }
 

@@ -32,10 +32,9 @@ namespace margelo::nitro::documentscanner { struct ImageFrame; }
 
 #include <memory>
 #include "HybridScanSessionSpec.hpp"
-#include <string>
-#include <vector>
-#include <optional>
 #include "ImagePagerDirection.hpp"
+#include <optional>
+#include <string>
 #include <functional>
 #include "TextReadingOptions.hpp"
 #include "PageTextRead.hpp"
@@ -73,8 +72,6 @@ namespace margelo::nitro::documentscanner {
       // Properties
       virtual std::shared_ptr<HybridScanSessionSpec> getSession() = 0;
       virtual void setSession(const std::shared_ptr<HybridScanSessionSpec>& session) = 0;
-      virtual std::optional<std::vector<std::string>> getPageIds() = 0;
-      virtual void setPageIds(const std::optional<std::vector<std::string>>& pageIds) = 0;
       virtual std::optional<ImagePagerDirection> getDirection() = 0;
       virtual void setDirection(std::optional<ImagePagerDirection> direction) = 0;
       virtual std::string getSelectedPageId() = 0;

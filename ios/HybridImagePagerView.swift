@@ -7,8 +7,6 @@ import UIKit
 /// changes are also delivered.
 final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable {
   private var boundState: ScanSessionState?
-  private var previousSelection: String?
-  private var previousInput: [String]?
   private var unsubscribe: (() -> Void)?
   private var displayedPageIds: [String] = []
   private var displayedPageIndex: [String: Int] = [:]
@@ -31,7 +29,6 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
 
   var view: UIView { pager }
   var session: (any HybridScanSessionSpec) = HybridScanSession.placeholder()
-  var pageIds: [String]? = nil
   var direction: ImagePagerDirection? = nil
   var selectedPageId: String = ""
   var swipeEnabled: Bool? = nil
@@ -51,20 +48,7 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
       let state = (session as? HybridScanSession)?.state
       if state !== boundState { bind(state) }
       guard let state else { return reject(ScannerCodeError.inputInvalid) }
-      do {
-        if let input = pageIds, input != previousInput, !state.isClosed {
-          try state.setPageOrder(input)
-        }
-        previousInput = pageIds
-        if selectedPageId != previousSelection, !selectedPageId.isEmpty, !state.isClosed,
-           !state.hasPage(selectedPageId) {
-          throw ScannerCodeError.inputInvalid
-        }
-        previousSelection = selectedPageId
-        refreshPages()
-      } catch {
-        reject(error)
-      }
+      refreshPages()
     }
   }
 
@@ -72,8 +56,6 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
   private func bind(_ state: ScanSessionState?) {
     unsubscribe?(); unsubscribe = nil
     boundState = state
-    previousInput = nil
-    previousSelection = nil
     // A closed session refuses observation; it shows no pages.
     unsubscribe = (try? state?.observe { [weak self] change in
       guard let self else { return }
@@ -90,7 +72,7 @@ final class HybridImagePagerView: HybridImagePagerViewSpec, @unchecked Sendable 
     let snapshot = state.snapshot()
     if snapshot.closed { return show([], nil) }
     show(snapshot.pageIds, state)
-    if let selected = displayedPageIndex[selectedPageId] { pager.show(selected) }
+    pager.show(displayedPageIndex[selectedPageId])
   }
 
   @MainActor

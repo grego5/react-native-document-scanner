@@ -17,7 +17,7 @@ class ImagePagerViewTest {
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
   @Test
-  fun hybridSelectionUsesPageIdsAcrossOrderChangesAndRejectsUnknownSelection() {
+  fun hybridFollowsSessionOrderAndIgnoresUnknownSelection() {
     instrumentation.runOnMainSync {
       val context = instrumentation.targetContext
       SessionViewFixture(context).use { fixture ->
@@ -25,65 +25,111 @@ class ImagePagerViewTest {
         val react = com.facebook.react.bridge.BridgeReactContext(context)
         val themed = com.facebook.react.uimanager.ThemedReactContext(react, context, "PagerValidation", -1)
         val hybrid = HybridImagePagerView(themed)
+        var errors = 0
+        hybrid.onError = { errors++ }
         hybrid.session = HybridScanSession(fixture.state)
-        hybrid.pageIds = arrayOf("a", "b", "c")
         hybrid.selectedPageId = "b"
         hybrid.afterUpdate()
         val pager = hybrid.view as ImagePagerView
         assertEquals(1, pager.current)
-        hybrid.pageIds = arrayOf("b", "c", "a")
-        hybrid.afterUpdate()
+
+        fixture.state.setPageOrder(listOf("b", "c", "a"))
         assertEquals(0, pager.current)
-        assertEquals(listOf("b", "c", "a"), fixture.state.snapshot().pageIds.toList())
-        hybrid.pageIds = null // Following the session does not reset its retained order.
-        hybrid.afterUpdate()
         fixture.state.setPageOrder(listOf("c", "b", "a"))
         assertEquals(1, pager.current)
+
         hybrid.selectedPageId = "a"
         hybrid.afterUpdate()
         assertEquals(2, pager.current)
-        var errors = 0
-        hybrid.onError = { errors++ }
+
+        // Repeated stale selections keep the shown page without error or blanking.
         hybrid.selectedPageId = "missing"
         hybrid.afterUpdate()
-        assertEquals(1, errors)
-        assertEquals(0, pager.adapter?.itemCount)
+        hybrid.selectedPageId = "still-missing"
+        hybrid.afterUpdate()
+        assertEquals(0, errors)
+        assertEquals(3, pager.adapter?.itemCount)
+        assertEquals(2, pager.current)
+
+        // A later valid selection takes effect.
+        hybrid.selectedPageId = "c"
+        hybrid.afterUpdate()
+        assertEquals(0, pager.current)
+
+        // C takes B's former index while React holds a stale selection.
+        fixture.state.setPageOrder(listOf("a", "b", "c"))
+        hybrid.selectedPageId = "b"
+        hybrid.afterUpdate()
+        assertEquals(1, pager.current)
+        hybrid.selectedPageId = "missing"
+        hybrid.afterUpdate()
+        fixture.state.removePage("a")
+        assertEquals(0, pager.current)
+        hybrid.selectedPageId = "c"
+        hybrid.afterUpdate()
+        assertEquals(1, pager.current)
+        assertEquals(0, errors)
         hybrid.onDropView()
       }
     }
   }
 
   @Test
-  fun acceptedPagesCanDisappearBeforeReactUpdatesThePagerProps() {
+  fun deletionFallbackKeepsSelectionInBoundsWithoutErrorsOrSwipeEvents() {
     instrumentation.runOnMainSync {
       val context = instrumentation.targetContext
       SessionViewFixture(context).use { fixture ->
-        listOf("a", "b").forEach(fixture::admit)
-        val react = com.facebook.react.bridge.BridgeReactContext(context)
-        val themed = com.facebook.react.uimanager.ThemedReactContext(react, context, "PagerDeletion", -1)
-        val hybrid = HybridImagePagerView(themed)
-        hybrid.session = HybridScanSession(fixture.state)
-        hybrid.pageIds = arrayOf("a", "b")
-        hybrid.selectedPageId = "a"
-        var errors = 0
-        hybrid.onError = { errors++ }
-        hybrid.afterUpdate()
-        val pager = hybrid.view as ImagePagerView
-        fixture.state.removePage("a")
-        hybrid.afterUpdate() // An unrelated React update still carries the deleted ID.
-        assertEquals(1, pager.adapter?.itemCount)
-        fixture.state.removePage("b")
-        hybrid.afterUpdate()
-        assertEquals(0, pager.adapter?.itemCount)
-        hybrid.pageIds = emptyArray()
-        hybrid.selectedPageId = ""
-        hybrid.afterUpdate()
-        assertEquals(0, errors)
-        hybrid.pageIds = arrayOf("unknown")
-        hybrid.selectedPageId = "unknown"
-        hybrid.afterUpdate()
-        assertEquals(1, errors)
-        hybrid.onDropView()
+        SessionViewFixture(context).use { replacement ->
+          listOf("a", "b", "c").forEach(fixture::admit)
+          replacement.admit("x")
+          val react = com.facebook.react.bridge.BridgeReactContext(context)
+          val themed = com.facebook.react.uimanager.ThemedReactContext(react, context, "PagerDeletion", -1)
+          val hybrid = HybridImagePagerView(themed)
+          var errors = 0
+          val changes = mutableListOf<String>()
+          hybrid.onError = { errors++ }
+          hybrid.onPageChange = { changes.add(it) }
+          hybrid.session = HybridScanSession(fixture.state)
+          hybrid.selectedPageId = "b"
+          hybrid.afterUpdate()
+          val pager = hybrid.view as ImagePagerView
+          assertEquals(1, pager.current)
+
+          // Deleting B while viewing B shows C immediately, even while React still requests B.
+          fixture.state.removePage("b")
+          assertEquals(2, pager.adapter?.itemCount)
+          assertEquals(1, pager.current)
+          hybrid.afterUpdate() // React still holds stale selectedPageId = "b".
+          assertEquals(2, pager.adapter?.itemCount)
+          assertEquals(1, pager.current)
+
+          // Deleting C next clamps to the last remaining page, A.
+          fixture.state.removePage("c")
+          assertEquals(1, pager.adapter?.itemCount)
+          assertEquals(0, pager.current)
+          hybrid.afterUpdate()
+          assertEquals(1, pager.adapter?.itemCount)
+          assertEquals(0, pager.current)
+
+          // Deleting A clears the pager without error or synthetic swipe events.
+          fixture.state.removePage("a")
+          assertEquals(0, pager.adapter?.itemCount)
+          assertEquals(0, pager.current)
+          hybrid.afterUpdate()
+          hybrid.selectedPageId = ""
+          hybrid.afterUpdate()
+          assertEquals(0, errors)
+          assertEquals(emptyList<String>(), changes)
+
+          // Replacing the session clears old bindings and shows the new session.
+          hybrid.session = HybridScanSession(replacement.state)
+          hybrid.selectedPageId = "x"
+          hybrid.afterUpdate()
+          assertEquals(1, pager.adapter?.itemCount)
+          assertEquals(0, pager.current)
+          assertEquals(0, errors)
+          hybrid.onDropView()
+        }
       }
     }
   }
@@ -108,10 +154,11 @@ class ImagePagerViewTest {
         assertEquals(View.LAYOUT_DIRECTION_LTR, pager.layoutDirection)
         assertEquals(1, pager.current)
         pager.setPages(listOf("b", "c", "a"), fixture.state)
-        pager.show(1)
         assertEquals(0, pager.current)
         pager.setDirection(ImagePagerDirection.RTL)
         assertEquals(0, pager.current)
+        pager.show(1) // The same index now requests C, not B.
+        assertEquals(1, pager.current)
         pager.setDirection(ImagePagerDirection.AUTO)
         pager.show(2)
       }

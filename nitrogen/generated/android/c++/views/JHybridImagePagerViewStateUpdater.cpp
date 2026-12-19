@@ -59,11 +59,6 @@ void JHybridImagePagerViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCla
     hybridView->setSession(newProps->session.get());
   }
   if (oldProps == nullptr
-        ? newProps->pageIds.isProvided()
-        : !newProps->pageIds.hasSameValue(oldProps->pageIds)) {
-    hybridView->setPageIds(newProps->pageIds.get());
-  }
-  if (oldProps == nullptr
         ? newProps->direction.isProvided()
         : !newProps->direction.hasSameValue(oldProps->direction)) {
     hybridView->setDirection(newProps->direction.get());

@@ -11,7 +11,6 @@ import NitroModules
 public protocol HybridImagePagerViewSpec_protocol: HybridObject, HybridView {
   // Properties
   var session: (any HybridScanSessionSpec) { get set }
-  var pageIds: [String]? { get set }
   var direction: ImagePagerDirection? { get set }
   var selectedPageId: String { get set }
   var swipeEnabled: Bool? { get set }
