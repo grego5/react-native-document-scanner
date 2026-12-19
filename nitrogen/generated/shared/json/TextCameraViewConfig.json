@@ -1,0 +1,21 @@
+{
+  "uiViewClassName": "TextCameraView",
+  "supportsRawText": false,
+  "bubblingEventTypes": {},
+  "directEventTypes": {},
+  "validAttributes": {
+    "session": true,
+    "active": true,
+    "textRegion": true,
+    "guide": true,
+    "tapToFocus": true,
+    "focusLock": true,
+    "initialFocusDistanceCm": true,
+    "zoom": true,
+    "torch": true,
+    "analysisFrameWidth": true,
+    "onGuideLayout": true,
+    "onError": true,
+    "hybridRef": true
+  }
+}
