@@ -158,6 +158,51 @@ struct PaperLight {
   std::array<float, 3> chroma; // paper colour as RGB fractions of its brightest channel
   float agreement; // how consistently regions of the page show that colour, 0..1
 };
+// Accepts isolated dark regions whose level continues that of an accepted shadow nearby, as when a wide printed rule
+// cuts a shadow in two. Print and background sit at a level of their own.
+void joinShadows(const cv::Mat &level, const cv::Mat &labels, const std::vector<int> &facing, std::vector<char> &printed,
+                 int reach) {
+  const int regions = int(printed.size());
+  cv::Mat weight(level.size(), CV_32F), weighted, sum, coverage;
+  for (bool changed = true; changed;) {
+    changed = false;
+    bool isolated = false, accepted = false;
+    for (int i = 1; i < regions; ++i) {
+      isolated = isolated || (printed[i] && facing[i] == 0);
+      accepted = accepted || !printed[i];
+    }
+    if (!isolated || !accepted)
+      return;
+    for (int y = 0; y < level.rows; ++y) {
+      const int *lRow = labels.ptr<int>(y);
+      float *wRow = weight.ptr<float>(y);
+      for (int x = 0; x < level.cols; ++x)
+        wRow[x] = lRow[x] > 0 && !printed[lRow[x]] ? 1.f : 0.f;
+    }
+    cv::multiply(level, weight, weighted);
+    cv::blur(weighted, sum, {reach, reach});
+    cv::blur(weight, coverage, {reach, reach});
+    std::vector<double> own(regions, 0), nearby(regions, 0);
+    std::vector<int> count(regions, 0);
+    for (int y = 0; y < level.rows; ++y) {
+      const int *lRow = labels.ptr<int>(y);
+      const float *vRow = level.ptr<float>(y), *sRow = sum.ptr<float>(y), *cRow = coverage.ptr<float>(y);
+      for (int x = 0; x < level.cols; ++x) {
+        const int label = lRow[x];
+        if (label == 0 || !printed[label] || facing[label] != 0 || cRow[x] <= .05f)
+          continue;
+        own[label] += vRow[x];
+        nearby[label] += sRow[x] / cRow[x];
+        ++count[label];
+      }
+    }
+    for (int i = 1; i < regions; ++i)
+      if (count[i] >= 8 && std::abs(own[i] - nearby[i]) <= .08 * nearby[i]) {
+        printed[i] = 0;
+        changed = true;
+      }
+  }
+}
 std::optional<PaperLight> paperLight(const cv::Mat &rgba, bool balance) {
   if (std::min(rgba.cols, rgba.rows) < 8)
     return std::nullopt;
@@ -287,93 +332,60 @@ std::optional<PaperLight> paperLight(const cv::Mat &rgba, bool balance) {
   cv::Mat edges, near;
   cv::dilate(crisp, edges, cv::Mat::ones(3, 3, CV_8U));
   cv::dilate(crisp, near, cv::Mat::ones(5, 5, CV_8U));
-  cv::Mat dark(raw.size(), CV_8U);
+  // Crisp edges separate dark regions, so a shadow reaching the sheet's edge stays apart from a dim background.
+  cv::Mat dark(raw.size(), CV_8U), lit(raw.size(), CV_8U), litNear;
   for (int y = 0; y < raw.rows; ++y) {
     const float *lRow = level.ptr<float>(y), *sRow = smooth.level.ptr<float>(y), *wRow = paperWeight.ptr<float>(y);
-    uchar *dRow = dark.ptr<uchar>(y);
-    for (int x = 0; x < raw.cols; ++x)
-      dRow[x] = wRow[x] >= .5f && lRow[x] < .95f * sRow[x] ? 255 : 0;
+    const uchar *eRow = edges.ptr<uchar>(y);
+    uchar *dRow = dark.ptr<uchar>(y), *tRow = lit.ptr<uchar>(y);
+    for (int x = 0; x < raw.cols; ++x) {
+      const bool paper = wRow[x] >= .5f && !eRow[x], shaded = lRow[x] < .95f * sRow[x];
+      dRow[x] = paper && shaded ? 255 : 0;
+      tRow[x] = paper && !shaded ? 255 : 0;
+    }
   }
-  // A dark region is print when the part of its outline facing lit paper is mostly crisp, and shadow when that part
-  // fades through a penumbra. A crop can cut through print, so only visible boundaries contribute evidence.
+  // The blur in [level] darkens a sliver beside every crisp edge, which is not a region of its own.
+  cv::morphologyEx(dark, dark, cv::MORPH_OPEN, cv::Mat::ones(5, 5, CV_8U));
+  // Reaches across the band of a crisp edge and its sliver.
+  cv::dilate(lit, litNear, cv::Mat::ones(13, 13, CV_8U));
+  // A dark region is shadow only when it fades into lit paper through a penumbra. One that meets lit paper mostly at
+  // crisp edges is print, and one that never meets it is print inside a shadow or background around the sheet.
   cv::Mat labels;
   const int regions = cv::connectedComponents(dark, labels, 8, CV_32S);
-  std::vector<int> outline(regions, 0), outlineCrisp(regions, 0), facing(regions, 0), facingCrisp(regions, 0);
+  std::vector<int> facing(regions, 0), facingCrisp(regions, 0);
   for (int y = 0; y < raw.rows; ++y) {
     const int *lRow = labels.ptr<int>(y);
-    const uchar *nRow = near.ptr<uchar>(y);
+    const uchar *nRow = near.ptr<uchar>(y), *tRow = litNear.ptr<uchar>(y);
     for (int x = 0; x < raw.cols; ++x) {
       const int label = lRow[x];
-      if (label == 0)
+      if (label == 0 || !tRow[x])
         continue;
-      bool edge = false, lit = false;
+      bool edge = false;
       for (const auto [dx, dy] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
         const int nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= raw.cols || ny >= raw.rows || labels.at<int>(ny, nx) != 0)
           continue;
         edge = true;
-        lit = lit || paperWeight.at<float>(ny, nx) >= .5f;
       }
-      outline[label] += edge;
-      outlineCrisp[label] += edge && nRow[x];
-      facing[label] += lit;
-      facingCrisp[label] += lit && nRow[x];
+      facing[label] += edge;
+      facingCrisp[label] += edge && nRow[x];
     }
   }
   std::vector<char> printed(regions, 0);
   for (int i = 1; i < regions; ++i)
-    printed[i] = facing[i] >= 8 ? 5 * facingCrisp[i] >= 2 * facing[i] : 5 * outlineCrisp[i] >= 2 * outline[i];
-  // Inside a shadow, a patch cut off by crisp edges and clearly darker than the shadow around it is print too.
-  cv::Mat pieces(raw.size(), CV_8U), pieceLabels, stats, centroids;
+    printed[i] = 2 * facingCrisp[i] >= facing[i];
+  joinShadows(level, labels, facing, printed, odd(shortSide * .4));
+  cv::Mat weight(raw.size(), CV_32F), weighted;
   for (int y = 0; y < raw.rows; ++y) {
     const int *lRow = labels.ptr<int>(y);
     const uchar *eRow = edges.ptr<uchar>(y);
-    uchar *pRow = pieces.ptr<uchar>(y);
-    for (int x = 0; x < raw.cols; ++x)
-      pRow[x] = lRow[x] > 0 && !printed[lRow[x]] && !eRow[x] ? 255 : 0;
-  }
-  const int pieceCount = cv::connectedComponentsWithStats(pieces, pieceLabels, stats, centroids, 8, CV_32S);
-  std::vector<char> printedPiece(pieceCount, 0);
-  const cv::Mat ringKernel = cv::Mat::ones(7, 7, CV_8U);
-  cv::Mat mask, grown;
-  for (int i = 1; i < pieceCount; ++i) {
-    const cv::Rect box(stats.at<int>(i, cv::CC_STAT_LEFT), stats.at<int>(i, cv::CC_STAT_TOP),
-                       stats.at<int>(i, cv::CC_STAT_WIDTH), stats.at<int>(i, cv::CC_STAT_HEIGHT));
-    const cv::Rect around = (box + cv::Size(6, 6) - cv::Point(3, 3)) & cv::Rect(0, 0, raw.cols, raw.rows);
-    cv::compare(pieceLabels(around), i, mask, cv::CMP_EQ);
-    cv::dilate(mask, grown, ringKernel);
-    double inside = 0, ring = 0;
-    int insideCount = 0, ringCount = 0, rim = 0, rimCrisp = 0;
-    for (int y = 0; y < around.height; ++y) {
-      const uchar *mRow = mask.ptr<uchar>(y), *gRow = grown.ptr<uchar>(y);
-      for (int x = 0; x < around.width; ++x) {
-        const int ax = x + around.x, ay = y + around.y;
-        const float value = level.at<float>(ay, ax);
-        if (mRow[x]) {
-          inside += value;
-          ++insideCount;
-        } else if (gRow[x]) {
-          rim += 1;
-          rimCrisp += crisp.at<uchar>(ay, ax) != 0;
-          if (!edges.at<uchar>(ay, ax) && paperWeight.at<float>(ay, ax) >= .5f) {
-            ring += value;
-            ++ringCount;
-          }
-        }
-      }
-    }
-    printedPiece[i] = ringCount > 0 && insideCount > 0 && inside / insideCount < .92 * ring / ringCount &&
-                      5 * rimCrisp >= rim;
-  }
-  cv::Mat weight(raw.size(), CV_32F), weighted;
-  for (int y = 0; y < raw.rows; ++y) {
-    const int *lRow = labels.ptr<int>(y), *pRow = pieceLabels.ptr<int>(y);
-    const uchar *eRow = edges.ptr<uchar>(y);
-    const float *wRow0 = paperWeight.ptr<float>(y);
+    const float *wRow0 = paperWeight.ptr<float>(y), *vRow = level.ptr<float>(y), *sRow = smooth.level.ptr<float>(y);
     float *wRow = weight.ptr<float>(y);
     for (int x = 0; x < raw.cols; ++x) {
-      const bool print = eRow[x] || printed[lRow[x]] || printedPiece[pRow[x]];
-      wRow[x] = print ? 0.f : wRow0[x];
+      // Shade counts as paper only inside a region accepted as shadow.
+      const bool stray = lRow[x] == 0 && vRow[x] < .95f * sRow[x];
+      const bool excluded = eRow[x] || stray || printed[lRow[x]];
+      wRow[x] = excluded ? 0.f : wRow0[x];
     }
   }
   cv::multiply(level, weight, weighted);

@@ -298,6 +298,50 @@ void colorsArePreserved() {
     failures.expect(luma(meanOf(output.view(), 20, 300, 60, 360)) >= 240, "soft shadow", "lit paper changed");
     failures.expect(luma(meanOf(output.view(), 641, 410, 643, 470)) < 100, "soft shadow", "text inside shadow lost");
   }
+  // An uncropped sheet on a dim neutral floor: its soft shadow is lifted although it runs into the floor, and the
+  // floor is not taken for shaded paper.
+  {
+    constexpr int w = 900, h = 660;
+    std::vector<std::byte> bytes(size_t(w) * h * 4);
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) {
+        const bool sheet = x >= 200 && x < 700 && y >= 60 && y < 600;
+        const double shade = 1. - .45 * .5 * std::erfc((420. - y) / (20. * std::sqrt(2.)));
+        const double value = sheet ? 240. * shade : 100.;
+        for (int c = 0; c < 4; ++c)
+          bytes[(size_t(y) * w + x) * 4 + c] = std::byte(c == 3 ? 255 : int(value));
+      }
+    OwnedPixels source(std::move(bytes), {PixelFormat::rgba8, {w, h}, size_t(w) * 4, 4, {0, 0, w, h}, Orientation::upright});
+    const auto lifted = filterDocument(source.lease(), DocumentFilter::none, true);
+    const auto enhanced = filterDocument(source.lease(), DocumentFilter::enhance, false);
+    const auto liftedLease = lifted.lease(), enhancedLease = enhanced.lease();
+    const double shaded = luma(meanOf(liftedLease.view(), 300, 500, 600, 580));
+    const double paper = luma(meanOf(enhancedLease.view(), 300, 500, 600, 580));
+    const double floor = luma(meanOf(liftedLease.view(), 20, 20, 160, 640));
+    const double enhancedFloor = luma(meanOf(enhancedLease.view(), 20, 20, 160, 640));
+    std::cout << "uncropped sheet shade " << shaded << " enhanced " << paper << " floor " << floor << " enhanced floor "
+              << enhancedFloor << '\n';
+    failures.expect(shaded >= 200, "uncropped sheet", "shadow kept, " + std::to_string(shaded));
+    failures.expect(paper >= 240, "uncropped sheet", "shaded paper not white, " + std::to_string(paper));
+    failures.expect(floor <= 130 && enhancedFloor <= 160, "uncropped sheet", "floor lifted as paper");
+  }
+  // A thick printed rule across a soft shadow does not stop the paper beyond it from being lifted.
+  for (int rule : {12, 24, 40, 80}) {
+    constexpr int w = 900, h = 660;
+    std::vector<std::byte> bytes(size_t(w) * h * 4);
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) {
+        const double shade = 1. - .45 * .5 * std::erfc((300. - y) / (20. * std::sqrt(2.)));
+        const double value = (y >= 420 && y < 420 + rule ? 48. : 240.) * shade;
+        for (int c = 0; c < 4; ++c)
+          bytes[(size_t(y) * w + x) * 4 + c] = std::byte(c == 3 ? 255 : int(value));
+      }
+    OwnedPixels source(std::move(bytes), {PixelFormat::rgba8, {w, h}, size_t(w) * 4, 4, {0, 0, w, h}, Orientation::upright});
+    const auto result = filterDocument(source.lease(), DocumentFilter::none, true);
+    const auto output = result.lease();
+    const double beyond = luma(meanOf(output.view(), 50, 560, 850, 640));
+    failures.expect(beyond >= 230, "rule " + std::to_string(rule), "shadow beyond it kept, " + std::to_string(beyond));
+  }
   // A cropped gray panel and a hard shadow have the same crisp boundary. Preserve the panel.
   {
     auto source = colorPage({250, 250, 250}, Light::edgeShadow, 900, false);
